@@ -160,7 +160,9 @@ function resumoDaTaxaAtual(t) {
 
 // Contagem separada por desfecho, igual nos dois cartões de taxa.
 function contagemPorDesfecho(t) {
-  return `${t.tomadas} tomadas declaradas · ${t.naoTomadas} não tomadas declaradas · ${t.semConfirmacao} sem confirmação.`;
+  const tomadas = plural(t.tomadas, 'tomada declarada', 'tomadas declaradas');
+  const naoTomadas = plural(t.naoTomadas, 'não tomada declarada', 'não tomadas declaradas');
+  return `${tomadas} · ${naoTomadas} · ${t.semConfirmacao} sem confirmação.`;
 }
 
 function cartaoTaxaDoMes(dados) {

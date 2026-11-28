@@ -9,7 +9,7 @@ import { icone } from '../ui/icones.js';
 import { mostrarToast } from '../ui/toast.js';
 import { reduzirFoto } from '../ui/foto.js';
 import { camposDoErro } from '../api/erros.js';
-import { estadoUi, limparFormularioDoCadastro, sairDaConta } from '../store.js';
+import { estadoUi, limparFormularioDoCadastro, sairDaConta, pedirNovaConferencia } from '../store.js';
 import * as P from '../dominio/plano.js';
 import { dataISO, horaValida } from '../dominio/tempo.js';
 
@@ -240,6 +240,7 @@ export default {
   titulo: (ctx) => (P.temPlanoConfirmado(ctx.plano) ? 'Adicionar medicamento' : 'Cadastro do plano'),
 
   async render(ctx) {
+    pedirNovaConferencia();
     // Com a API real, abrir o cadastro volta o plano do servidor para edição (EM_EDICAO).
     if (ctx.api.modoReal) await ctx.api.editarPlano();
 

@@ -4,7 +4,7 @@
 
 import { h, cabecalho, botao, botaoTexto, cartaoItem, aviso, vazio } from '../ui/componentes.js';
 import { mostrarToast } from '../ui/toast.js';
-import { sairDaConta, limparFormularioDoCadastro } from '../store.js';
+import { sairDaConta, limparFormularioDoCadastro, pedirNovaConferencia } from '../store.js';
 import * as P from '../dominio/plano.js';
 
 export default {
@@ -12,6 +12,7 @@ export default {
   aba: 'plano',
 
   async render(ctx) {
+    pedirNovaConferencia();
     const { plano } = ctx;
     // Há mudanças ainda não revisadas?
     const pendente = P.temAlteracaoPendente(plano);
