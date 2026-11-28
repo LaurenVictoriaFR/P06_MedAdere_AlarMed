@@ -91,6 +91,10 @@ function focar(seletor) {
   const el = seletor && document.querySelector(seletor);
   if (!el) return false;
   el.focus({ preventScroll: true });
+  // Se o elemento ficou fora da tela (ex.: um erro no topo de um formulário longo),
+  // rola até ele: quem enxerga precisa ver o mesmo que o leitor de tela anuncia.
+  const caixa = el.getBoundingClientRect();
+  if (caixa.top < 0 || caixa.bottom > window.innerHeight) el.scrollIntoView({ block: 'center' });
   return true;
 }
 

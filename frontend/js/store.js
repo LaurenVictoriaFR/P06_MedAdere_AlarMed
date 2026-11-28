@@ -23,6 +23,11 @@ export function limparFormularioDoCadastro() {
   estadoUi.cadastro = inicial().cadastro;
 }
 
+// Voltar a editar o plano desfaz o "Conferi" do P02: o que mudou precisa ser conferido de novo (RN01).
+export function pedirNovaConferencia() {
+  estadoUi.revisao.conferido = false;
+}
+
 export function limparEstadoUi() {
   Object.assign(estadoUi, inicial());
 }
