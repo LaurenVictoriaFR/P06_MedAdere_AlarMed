@@ -14,10 +14,42 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class TratadorGlobalDeExcecoes {
 
-    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
-            org.springframework.http.converter.HttpMessageNotReadableException.class})
-    public ResponseEntity<ErroResposta> tratarFormato(Exception ex) {
-        return ResponseEntity.badRequest().body(ErroResposta.de("Dados inválidos."));
+    // corpo que nao da pra ler (TD-06, BL-15): diz qual campo veio no formato errado, no mesmo
+    // padrao da validacao (ex.: "horarios[0]"). JSON quebrado, sem campo identificavel, vira "corpo".
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ErroResposta> tratarCorpoIlegivel(
+            org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        Map<String, String> camposInvalidos = new HashMap<>();
+        if (ex.getCause() instanceof tools.jackson.databind.DatabindException erro && !erro.getPath().isEmpty()) {
+            camposInvalidos.put(caminhoDoCampo(erro.getPath()), "Valor em formato inválido.");
+        } else {
+            camposInvalidos.put("corpo", "O corpo da requisição não é um JSON válido.");
+        }
+        return ResponseEntity.badRequest().body(ErroResposta.de("Dados inválidos.", camposInvalidos));
+    }
+
+    // parametro da rota com tipo errado (ex.: id que nao e UUID) -> 400 com o nome do parametro
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErroResposta> tratarParametro(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.badRequest()
+                .body(ErroResposta.de("Dados inválidos.", Map.of(ex.getName(), "Valor em formato inválido.")));
+    }
+
+    // monta "horarios[0]" ou "item.dosagem" a partir do caminho que o Jackson informa
+    private static String caminhoDoCampo(java.util.List<tools.jackson.core.JacksonException.Reference> caminho) {
+        StringBuilder campo = new StringBuilder();
+        for (tools.jackson.core.JacksonException.Reference parte : caminho) {
+            if (parte.getPropertyName() != null) {
+                if (!campo.isEmpty()) {
+                    campo.append('.');
+                }
+                campo.append(parte.getPropertyName());
+            } else if (parte.getIndex() >= 0) {
+                campo.append('[').append(parte.getIndex()).append(']');
+            }
+        }
+        return campo.isEmpty() ? "corpo" : campo.toString();
     }
 
     @ExceptionHandler({org.springframework.dao.DataIntegrityViolationException.class,
