@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>br.ufs.alarmed</groupId>
 	<artifactId>alarmed</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>1.0.0</version>
 	<name>AlarMed</name>
 	<description>AlarMed PWA de adesao medicamentosa</description>
 	<properties>

@@ -109,7 +109,7 @@ Para verificar localmente antes de abrir a PR:
 O `./mvnw verify` e a CI também executam essa verificação. Havendo violação, o build
 falha e a mensagem indica a regra e a linha.
 
-O arquivo `config/checkstyle-suppressions.xml` isenta 56 arquivos herdados do P3,
+O arquivo `config/checkstyle-suppressions.xml` isenta os arquivos herdados do P3,
 cujas violações são, em sua maioria, estéticas. O grupo decidiu aceitá-las como débito
 técnico e exigir o padrão nos arquivos novos. A isenção vale para o arquivo inteiro:
 um arquivo antigo editado continua isento enquanto estiver nessa lista.
