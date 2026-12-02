@@ -32,8 +32,9 @@ export async function requisitar(url, opcoes = {}) {
   const limite = setTimeout(() => controlador.abort(), 20000);
   try {
     // credentials same-origin: manda o cookie da sessão. no-store: nunca usa resposta guardada.
+    // Corpo em texto é JSON; um FormData (a foto) deixa o navegador montar o multipart.
     r = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...opcoes,
-      headers: { ...(opcoes.body ? { 'Content-Type': 'application/json' } : {}), ...opcoes.headers },
+      headers: { ...(typeof opcoes.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...opcoes.headers },
       signal: controlador.signal });
   } catch {
     throw new ErroApi('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.', { status: 0 });
@@ -122,6 +123,14 @@ function textoDaDuracao(duracao) {
   return 'uso contínuo';
 }
 
+// Endereço da foto da caixa (RF008), usado direto num <img>: o cookie da sessão vai junto.
+// O servidor manda a foto sem cache (é dado de saúde), mas o navegador ainda reaproveita a
+// mesma URL na mesma página. Por isso o número no fim muda a cada foto enviada.
+let versaoDasFotos = 0;
+function urlDaFoto(planoId, itemId) {
+  return `/planos/${encodeURIComponent(planoId)}/itens/${encodeURIComponent(itemId)}/foto?v=${versaoDasFotos}`;
+}
+
 // Converte um item do servidor para o formato das telas. `plano` é a versão a que ele pertence.
 // Na alteração (`naEdicao`), a cópia de um item usa o id do item original (itemOrigemId):
 // assim as telas reconhecem o mesmo remédio no plano confirmado e na alteração.
@@ -141,8 +150,9 @@ export function traduzirItem(i, plano, { naEdicao = false } = {}) {
     via: i.viaAdministracao || 'oral',
     horarios: i.horarios.map((h) => h.slice(0, 5)),
     duracao,
-    obs: '',
-    foto: null,
+    obs: i.observacao ?? '',
+    // A foto é do item desta versão: na alteração, a cópia tem a foto do original.
+    foto: i.temFoto ? urlDaFoto(plano.id, i.id) : null,
     inicio,
     fim: P.fimDoItem(duracao, inicio),
     vigenteDesde: plano.confirmadoEm ?? `${inicio}T00:00:00Z`,
@@ -264,7 +274,6 @@ export async function adicionarItem(f) {
   const { valido, erros } = P.validarItem(f, dataISO(relogio.agora()));
   const dosagem = `${f.concentracao?.trim()} · ${P.textoQuantidade(f)}`;
   if (dosagem.length > 60) erros.concentracao = 'Concentração e quantidade juntas devem ter até 60 caracteres.';
-  if (f.obs?.trim()) erros.obs = 'O servidor ainda não guarda observações.';
   if (!valido || Object.keys(erros).length) throw new ErroApi('Dados inválidos.', { camposInvalidos: erros });
 
   await exigirEdicao();
@@ -275,10 +284,25 @@ export async function adicionarItem(f) {
     frequencia: `${f.horarios.length} vezes ao dia`,
     duracaoTratamento: textoDaDuracao(f.duracao),
     horarios: [...new Set(f.horarios)].sort(),
+    observacao: f.obs?.trim() || null,
   });
+
+  // O servidor põe o item novo no fim da lista. A foto só pode ir depois que o item existe.
+  const novo = servidor.edicao.itens.at(-1);
+  const foto = await fotoParaEnviar(f);
+  let avisoDaFoto = null;
+  if (foto) {
+    try {
+      await enviarFoto(novo, foto);
+    } catch (e) {
+      // O remédio já entrou; só a foto ficou de fora. A tela avisa.
+      avisoDaFoto = e.message;
+    }
+  }
+
   planoTraduzido = traduzirPlano();
-  // O servidor põe o item novo no fim da lista.
-  return planoTraduzido.rascunho.at(-1);
+  const item = planoTraduzido.rascunho.at(-1);
+  return avisoDaFoto ? { ...item, avisoDaFoto } : item;
 }
 
 export async function removerItem(id) {
@@ -289,9 +313,11 @@ export async function removerItem(id) {
   if (posicao < 0) throw new ErroApi('Este remédio não está mais na lista.', { status: 404 });
 
   const item = itens[posicao];
+  // O servidor apaga a foto junto com o item: ela fica guardada aqui para o "Desfazer".
+  const fotoGuardada = item.foto ? await baixarFoto(item.foto) : null;
   servidor.edicao = await requisitar(`/planos/${servidor.edicao.id}/itens/${item.idServidor}`, { method: 'DELETE' });
   planoTraduzido = traduzirPlano();
-  return { item, posicao };
+  return { item: fotoGuardada ? { ...item, fotoGuardada } : item, posicao };
 }
 
 // "Desfazer" depois de remover um item.
@@ -315,6 +341,45 @@ export async function reinserirItem(item) {
 
   // Nos outros casos, o remédio volta como item novo, no fim da lista.
   return adicionarItem(item);
+}
+
+// ---------- Foto da caixa (RF008) ----------
+
+// A tela guarda a foto já reduzida como data URL (ui/foto.js); o servidor quer um arquivo.
+function arquivoDaFoto(dataUrl) {
+  const [cabecalho, base64] = dataUrl.split(',');
+  const tipo = /^data:([^;]+)/.exec(cabecalho)?.[1] ?? 'image/jpeg';
+  const bytes = Uint8Array.from(atob(base64), (letra) => letra.charCodeAt(0));
+  return new Blob([bytes], { type: tipo });
+}
+
+// Baixa a foto que já está no servidor. Se não conseguir, segue sem ela.
+async function baixarFoto(url) {
+  try {
+    const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+    return r.ok ? await r.blob() : null;
+  } catch {
+    return null;
+  }
+}
+
+// A foto de um item novo pode vir de três lugares:
+// - da tela, escolhida agora (data URL);
+// - guardada ao remover o item, para o "Desfazer" (fotoGuardada);
+// - ainda no servidor: no "Desfazer" da alteração, o item do plano confirmado continua lá.
+async function fotoParaEnviar(f) {
+  if (f.fotoGuardada) return f.fotoGuardada;
+  if (typeof f.foto !== 'string') return null;
+  return f.foto.startsWith('data:') ? arquivoDaFoto(f.foto) : baixarFoto(f.foto);
+}
+
+// Envia a foto de um item da versão em edição, no campo "arquivo" do multipart (contrato do Bloco C).
+async function enviarFoto(itemNoServidor, arquivo) {
+  const corpo = new FormData();
+  corpo.append('arquivo', arquivo, 'foto-da-caixa');
+  await requisitar(`/planos/${servidor.edicao.id}/itens/${itemNoServidor.id}/foto`, { method: 'PUT', body: corpo });
+  itemNoServidor.temFoto = true;
+  versaoDasFotos += 1;
 }
 
 // Desiste do cadastro ou da alteração (UC-04 A3). Na alteração, o plano confirmado segue valendo.
