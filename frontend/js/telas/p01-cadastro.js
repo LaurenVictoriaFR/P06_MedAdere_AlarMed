@@ -179,7 +179,8 @@ function blocoDuracao(estado, ctx, hoje) {
   return h('div', { class: 'bloco-duracao' }, opcoes, campoDaData);
 }
 
-// Foto da caixa (RF008), opcional. Fica guardada só no navegador, já reduzida.
+// Foto da caixa (RF008), opcional. Vai já reduzida para o servidor
+// (no modo de demonstração, fica guardada no navegador).
 function blocoFoto(estado, ctx) {
   const { form } = estado;
 
@@ -256,7 +257,12 @@ export default {
       try {
         const item = await ctx.api.adicionarItem(form);
         limparFormularioDoCadastro();
-        mostrarToast(`${P.tituloItem(item)} entrou na lista.`);
+        // O remédio entrou; se só a foto falhou, o aviso diz por quê.
+        if (item.avisoDaFoto) {
+          mostrarToast(`${P.tituloItem(item)} entrou na lista, mas a foto não foi salva: ${item.avisoDaFoto}`, { tipo: 'erro' });
+        } else {
+          mostrarToast(`${P.tituloItem(item)} entrou na lista.`);
+        }
         await ctx.atualizar({ focarEm: '#titulo-lista' });
       } catch (e) {
         const campos = camposDoErro(e);
@@ -285,7 +291,6 @@ export default {
     };
 
     // Formulário de um remédio. novalidate: as mensagens de erro são as nossas, não as do navegador.
-    // Foto e observação só aparecem no modo de demonstração: o back-end ainda não tem esses campos.
     const formulario = h('form', {
       class: 'formulario',
       novalidate: true,
@@ -327,8 +332,8 @@ export default {
     }),
     blocoHorarios(estado, ctx),
     blocoDuracao(estado, ctx, hoje),
-    !ctx.api.modoReal && blocoFoto(estado, ctx),
-    !ctx.api.modoReal && campo({
+    blocoFoto(estado, ctx),
+    campo({
       id: 'f-obs',
       rotulo: 'Observação da receita (opcional)',
       valor: form.obs,

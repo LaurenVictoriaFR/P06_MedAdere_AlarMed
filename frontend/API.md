@@ -25,7 +25,7 @@ sessão e converte respostas no formato das telas.
 PlanoResponse acrescenta confirmadoEm (Instant), fusoHorario (ZoneId textual).
 A duração por item continua em texto validado. O adaptador traduz concentração e
 quantidade para dosagem, como `50 mg · 1 comprimido` (até 60 caracteres).
-Observações estruturadas não são salvas no MVP real.
+A observação da receita vai no campo `observacao` do item (nas telas, `obs`).
 
 ## Alterar plano confirmado (UC-04)
 
@@ -45,6 +45,21 @@ Na alteração, a cópia de um item aparece nas telas com o id do original
 (`itemOrigemId`), para o P07 e o P02 reconhecerem o mesmo remédio dos dois lados; o
 id da cópia fica em `idServidor`. Com um servidor que ainda não manda
 `planoAnteriorId`, o plano confirmado fica só para leitura.
+
+## Foto da caixa (RF008)
+
+Rotas do Bloco C (PR #25). A foto só muda com o plano em edição; num plano
+confirmado, ela entra pela alteração e passa pela revisão.
+
+| Momento na tela | Rota |
+| --- | --- |
+| "Adicionar à lista" com foto (P01) | `POST /planos/{id}/itens` e, com o id do item novo, `PUT /planos/{id}/itens/{itemId}/foto` (multipart, campo `arquivo`). A tela já reduziu a foto para JPEG de até 640 px (`ui/foto.js`), bem abaixo do limite de 2 MB |
+| Foto recusada pelo servidor | O remédio continua na lista, sem foto, e o aviso diz o motivo |
+| Mostrar a foto (P01, P02, P03, P07) | `GET /planos/{id}/itens/{itemId}/foto` direto num `<img>`; o cookie da sessão vai junto. O servidor manda sem cache, e o `?v=` no fim da URL muda a cada foto enviada |
+| Alteração (UC-04) | A cópia do item mantém a foto e a observação do original; a URL usa a versão em edição e o id da cópia |
+| "Desfazer" uma remoção | O servidor apaga a foto junto com o item, então o adaptador baixa a foto antes de remover e manda de novo ao reinserir |
+
+O item traz `temFoto` (boolean) e `observacao` (texto ou null).
 
 ## Doses e registros
 
