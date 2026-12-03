@@ -86,6 +86,11 @@ function servidorFalso({ comPlanoConfirmado = false, recusarFoto = null } = {}) 
         doItem.temFoto = true;
         return responder(204);
       }
+      if (metodo === 'DELETE') {
+        fotos.delete(doItem.id);
+        doItem.temFoto = false;
+        return responder(204);
+      }
       const foto = fotos.get(doItem.id);
       return foto ? new Response(foto.bytes, { status: 200, headers: { 'Content-Type': foto.tipo } }) : naoAchou();
     }
@@ -109,6 +114,13 @@ function servidorFalso({ comPlanoConfirmado = false, recusarFoto = null } = {}) 
     if (metodo === 'DELETE' && acao === 'itens') {
       plano.itens = plano.itens.filter((i) => i.id !== idItem);
       fotos.delete(idItem); // o servidor apaga a foto junto com o item
+      return responder(200, plano);
+    }
+    if (metodo === 'PUT' && acao === 'itens') {
+      // BL-06: edita os dados no lugar; a foto fica como estava.
+      if (!doItem) return naoAchou();
+      Object.assign(doItem, { nomeMedicamento: corpo.nomeMedicamento, dosagem: corpo.dosagem,
+        horarios: corpo.horarios.map((h) => `${h}:00`), observacao: corpo.observacao });
       return responder(200, plano);
     }
     return naoAchou();
@@ -180,4 +192,50 @@ test('"Desfazer" depois de remover manda a foto de novo', async () => {
   assert.equal(s.enviosDeFoto.length, 2);
   assert.equal(s.enviosDeFoto[1].bytes, BYTES_DA_FOTO);
   assert.ok(devolvido.foto);
+});
+
+// ---------- Foto na edição de um remédio (BL-06) ----------
+
+const OUTRA_FOTO = `data:image/jpeg;base64,${Buffer.from('outra-foto').toString('base64')}`;
+
+test('BL-06: trocar a foto na edição envia a nova para a cópia e conta como alteração', async () => {
+  const s = servidorFalso({ comPlanoConfirmado: true });
+  const plano = await api.obterPlano();
+  const original = plano.confirmado.itens[0];
+
+  const item = await api.atualizarItem(original.id, { ...P.formularioDoItem(original), foto: OUTRA_FOTO });
+  // A foto nova vai para a cópia em edição; a do plano confirmado fica como estava.
+  assert.deepEqual(s.enviosDeFoto.map((e) => e.bytes), ['outra-foto']);
+  assert.ok(s.chamadas.some((c) => new RegExp(`^PUT /planos/[^/]+/itens/${item.idServidor}/foto$`).test(c)));
+  assert.notEqual(item.idServidor, original.idServidor);
+
+  // Só a foto mudou e, mesmo assim, a alteração fica pendente para revisar.
+  const depois = await api.obterPlano();
+  assert.equal(P.temAlteracaoPendente(depois), true);
+  assert.equal(P.compararAlteracao(depois).itens[0].alterado, true);
+});
+
+test('BL-06: tirar a foto na edição apaga só a foto da cópia', async () => {
+  const s = servidorFalso({ comPlanoConfirmado: true });
+  const plano = await api.obterPlano();
+  const original = plano.confirmado.itens[0];
+
+  const item = await api.atualizarItem(original.id, { ...P.formularioDoItem(original), foto: null });
+  assert.ok(s.chamadas.some((c) => new RegExp(`^DELETE /planos/[^/]+/itens/${item.idServidor}/foto$`).test(c)));
+  assert.equal(item.foto, null);
+
+  const depois = await api.obterPlano();
+  assert.ok(depois.confirmado.itens[0].foto, 'o plano confirmado continua com a foto');
+  assert.equal(P.compararAlteracao(depois).itens[0].alterado, true);
+});
+
+test('BL-06: sem mexer na foto, a edição não envia nem apaga foto', async () => {
+  const s = servidorFalso({ comPlanoConfirmado: true });
+  const plano = await api.obterPlano();
+  const original = plano.confirmado.itens[0];
+
+  const item = await api.atualizarItem(original.id, { ...P.formularioDoItem(original), obs: 'Em jejum' });
+  assert.ok(!s.chamadas.some((c) => c.endsWith('/foto')));
+  assert.equal(item.obs, 'Em jejum');
+  assert.ok(item.foto, 'a cópia continua com a foto do original');
 });

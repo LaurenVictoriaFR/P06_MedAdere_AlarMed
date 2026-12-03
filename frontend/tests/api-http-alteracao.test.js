@@ -16,6 +16,7 @@ function servidorFalso({ comUc04 = true } = {}) {
   const novoId = (prefixo) => `${prefixo}-${(contador += 1)}`;
   const planos = new Map();
   const chamadas = [];
+  const corpos = []; // [chamada, corpo JSON] de cada requisição com corpo
   let doses = [];
 
   const item = (nome, horarios, extras = {}) => ({
@@ -55,6 +56,7 @@ function servidorFalso({ comUc04 = true } = {}) {
     chamadas.push(`${metodo} ${pathname}`);
     const [raiz, id, acao, idItem] = pathname.split('/').filter(Boolean);
     const corpo = opcoes.body ? JSON.parse(opcoes.body) : null;
+    if (corpo) corpos.push([`${metodo} ${pathname}`, corpo]);
 
     if (raiz === 'doses') return responder(200, doses);
     if (raiz === 'registros') return responder(200, {});
@@ -102,6 +104,18 @@ function servidorFalso({ comUc04 = true } = {}) {
       plano.itens = plano.itens.filter((i) => i.id !== idItem);
       return responder(200, publico(plano));
     }
+    if (metodo === 'PUT' && acao === 'itens') {
+      // BL-06: edita no lugar, só em EM_EDICAO. Mantém id, itemOrigemId, inicioTratamento e foto.
+      if (plano.situacao !== 'EM_EDICAO') return regra('Só é possível mudar um plano em edição.');
+      const alvo = plano.itens.find((i) => i.id === idItem);
+      if (!alvo) return naoAchou();
+      Object.assign(alvo, {
+        nomeMedicamento: corpo.nomeMedicamento, dosagem: corpo.dosagem, viaAdministracao: corpo.viaAdministracao,
+        frequencia: corpo.frequencia, duracaoTratamento: corpo.duracaoTratamento,
+        horarios: corpo.horarios.map((h) => `${h}:00`), observacao: corpo.observacao,
+      });
+      return responder(200, publico(plano));
+    }
     if (metodo === 'POST' && acao === 'revisar') {
       if (!plano.itens.length) return regra('O plano precisa de pelo menos um remédio.');
       plano.situacao = 'EM_REVISAO';
@@ -127,6 +141,7 @@ function servidorFalso({ comUc04 = true } = {}) {
   return {
     v1,
     chamadas,
+    corpos,
     planos,
     definirDoses(lista) { doses = lista; },
   };
@@ -224,4 +239,101 @@ test('primeiro cadastro continua igual: sem plano confirmado, cria o rascunho e 
   assert.equal(item.nome, 'Losartana');
   assert.ok(s.chamadas.includes('POST /planos'));
   assert.ok(!s.chamadas.some((c) => c.endsWith('/alteracao')));
+});
+
+// ---------- Editar um remédio no lugar (BL-06) ----------
+
+test('BL-06: editar um remédio do plano confirmado abre a alteração e muda a cópia no lugar', async () => {
+  const s = servidorFalso();
+  const plano = await api.obterPlano();
+  const losartana = plano.confirmado.itens[0];
+
+  const item = await api.atualizarItem(losartana.id, { ...P.formularioDoItem(losartana), horarios: ['09:00', '21:00'] });
+
+  // Abriu a alteração e editou a CÓPIA, sem remover nem adicionar.
+  assert.ok(s.chamadas.includes(`POST /planos/${s.v1.id}/alteracao`));
+  const nosItens = s.chamadas.filter((c) => c.includes('/itens'));
+  assert.equal(nosItens.length, 1);
+  assert.match(nosItens[0], /^PUT \/planos\/plano-\d+\/itens\/copia-\d+$/);
+  // O corpo é o mesmo do POST de itens.
+  const [, corpo] = s.corpos.find(([c]) => c.startsWith('PUT'));
+  assert.deepEqual(corpo, {
+    nomeMedicamento: 'Losartana', dosagem: '50 mg · 1 comprimido', viaAdministracao: 'oral',
+    frequencia: '2 vezes ao dia', duracaoTratamento: 'uso contínuo', horarios: ['09:00', '21:00'], observacao: null,
+  });
+
+  // As telas continuam reconhecendo o mesmo remédio, agora como alterado.
+  assert.equal(item.id, losartana.id);
+  assert.deepEqual(item.horarios, ['09:00', '21:00']);
+  const depois = await api.obterPlano();
+  assert.equal(P.temAlteracaoPendente(depois), true);
+  assert.deepEqual(P.compararAlteracao(depois).itens.map((x) => [x.item.nome, x.novo, x.alterado]),
+    [['Losartana', false, true], ['Metformina', false, false]]);
+  assert.deepEqual(depois.confirmado.itens[0].horarios, ['08:00', '20:00'], 'o plano confirmado não muda até a revisão');
+});
+
+test('BL-06: confirmar a edição mantém o início do tratamento e guarda a versão anterior', async () => {
+  servidorFalso();
+  const plano = await api.obterPlano();
+  const metformina = plano.confirmado.itens[1];
+  await api.atualizarItem(metformina.id, { ...P.formularioDoItem(metformina), qtd: 2 });
+
+  await api.revisarPlano();
+  const confirmado = await api.confirmarPlano();
+  const nova = confirmado.confirmado.itens.find((i) => i.nome === 'Metformina');
+  assert.equal(nova.qtd, 2);
+  assert.equal(nova.inicio, '2026-11-20', 'a duração continua contando do início original');
+  // A versão de antes fica no histórico, para as doses antigas.
+  assert.equal(confirmado.encerrados.find((i) => i.id === metformina.id).qtd, 1);
+});
+
+test('BL-06: dados inválidos na edição não chegam ao servidor', async () => {
+  const s = servidorFalso();
+  const plano = await api.obterPlano();
+  const losartana = plano.confirmado.itens[0];
+  await assert.rejects(
+    api.atualizarItem(losartana.id, { ...P.formularioDoItem(losartana), nome: '  ', horarios: [] }),
+    (e) => Boolean(e.camposInvalidos.nome && e.camposInvalidos.horarios));
+  assert.ok(!s.chamadas.some((c) => c.endsWith('/alteracao') || c.startsWith('PUT')));
+});
+
+test('BL-06: no primeiro cadastro, editar muda o item do rascunho sem abrir alteração', async () => {
+  const s = servidorFalso();
+  s.planos.delete(s.v1.id);
+  await api.obterPlano();
+  const adicionado = await api.adicionarItem({ ...P.formularioVazio(), nome: 'Losartana', concentracao: '50 mg', horarios: ['08:00'] });
+
+  const editado = await api.atualizarItem(adicionado.id, { ...P.formularioDoItem(adicionado), concentracao: '100 mg' });
+  assert.equal(editado.id, adicionado.id);
+  assert.equal(editado.concentracao, '100 mg');
+  assert.ok(s.chamadas.some((c) => new RegExp(`^PUT /planos/[^/]+/itens/${adicionado.idServidor}$`).test(c)));
+  assert.ok(!s.chamadas.some((c) => c.endsWith('/alteracao')));
+});
+
+test('BL-06: desfazer uma remoção não joga fora a edição de outro remédio', async () => {
+  const s = servidorFalso();
+  const plano = await api.obterPlano();
+  const [losartana, metformina] = plano.confirmado.itens;
+  await api.atualizarItem(metformina.id, { ...P.formularioDoItem(metformina), qtd: 2 });
+  const { item } = await api.removerItem(losartana.id);
+
+  await api.reinserirItem(item);
+  // Não cancelou a alteração: a Losartana volta como item novo e a edição da Metformina fica.
+  assert.ok(!s.chamadas.some((c) => /^DELETE \/planos\/plano-\d+$/.test(c)));
+  const depois = await api.obterPlano();
+  assert.equal(depois.rascunho.find((i) => i.nome === 'Metformina').qtd, 2);
+  assert.ok(depois.rascunho.some((i) => i.nome === 'Losartana'));
+});
+
+test('BL-06: desfazer a remoção de um remédio editado devolve a versão editada', async () => {
+  const s = servidorFalso();
+  const plano = await api.obterPlano();
+  const losartana = plano.confirmado.itens[0];
+  await api.atualizarItem(losartana.id, { ...P.formularioDoItem(losartana), horarios: ['09:00'] });
+  const { item } = await api.removerItem(losartana.id);
+
+  await api.reinserirItem(item);
+  assert.ok(!s.chamadas.some((c) => /^DELETE \/planos\/plano-\d+$/.test(c)), 'não volta para a versão antiga');
+  const depois = await api.obterPlano();
+  assert.deepEqual(depois.rascunho.find((i) => i.nome === 'Losartana').horarios, ['09:00']);
 });

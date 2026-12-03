@@ -1,5 +1,6 @@
 // P01 · Cadastro do plano / Adicionar medicamento (RF002, RF008, RN01, UC-01, UC-04).
 // Sem plano confirmado: cadastro inicial. Com plano: entra como alteração pendente.
+// Com #/cadastro?editar=<id>: edita um remédio da lista no lugar (BL-06).
 
 import {
   h, fragmento, cabecalho, campo, grupoChips, botao, botaoTexto, cartaoItem,
@@ -9,7 +10,7 @@ import { icone } from '../ui/icones.js';
 import { mostrarToast } from '../ui/toast.js';
 import { reduzirFoto } from '../ui/foto.js';
 import { camposDoErro } from '../api/erros.js';
-import { estadoUi, limparFormularioDoCadastro, sairDaConta, pedirNovaConferencia } from '../store.js';
+import { estadoUi, limparFormularioDoCadastro, editarNoCadastro, sairDaConta, pedirNovaConferencia } from '../store.js';
 import * as P from '../dominio/plano.js';
 import { dataISO, horaValida } from '../dominio/tempo.js';
 
@@ -31,6 +32,19 @@ function focoDoErro(campoComErro, form) {
     return form.duracao?.tipo === 'ate' ? '#f-fim' : '[data-foco^="duracao-"]';
   }
   return SELETOR_DO_CAMPO[campoComErro];
+}
+
+// Erro ao enviar o formulário. Erro de campo aparece no campo, e o foco vai para o primeiro;
+// erro que não é de campo (ex.: sem conexão) aparece num aviso.
+async function mostrarErroDoFormulario(e, estado, ctx) {
+  const campos = camposDoErro(e);
+  if (!campos) {
+    mostrarToast(e.message, { tipo: 'erro' });
+    return;
+  }
+  estado.erros = campos;
+  const primeiro = ORDEM_DOS_ERROS.find((c) => campos[c]);
+  await ctx.atualizar({ focarEm: focoDoErro(primeiro, estado.form) });
 }
 
 // Quantidade por dose (botões − e +) e unidade (comprimido, gota, ...).
@@ -238,12 +252,30 @@ function blocoFoto(estado, ctx) {
 }
 
 export default {
-  titulo: (ctx) => (P.temPlanoConfirmado(ctx.plano) ? 'Adicionar medicamento' : 'Cadastro do plano'),
+  titulo: (ctx) => {
+    if (ctx.rota.consulta.get('editar')) return 'Editar medicamento';
+    return P.temPlanoConfirmado(ctx.plano) ? 'Adicionar medicamento' : 'Cadastro do plano';
+  },
 
   async render(ctx) {
     pedirNovaConferencia();
     // Com a API real, abrir o cadastro volta o plano do servidor para edição (EM_EDICAO).
     if (ctx.api.modoReal) await ctx.api.editarPlano();
+
+    // Edição de um remédio da lista (BL-06). Com "de=plano", a pessoa veio do Meu plano (P07)
+    // e volta para lá ao salvar ou cancelar; senão, volta para a lista desta tela.
+    const idEditado = ctx.rota.consulta.get('editar');
+    const retorno = ctx.rota.consulta.get('de') === 'plano' ? '/plano' : '/cadastro';
+    const editado = idEditado ? P.itensEmEdicao(ctx.plano).find((i) => i.id === idEditado) : null;
+    if (idEditado && !editado) {
+      return h('section', { class: 'tela' },
+        cabecalho({ titulo: 'Editar medicamento', voltar: { href: `#${retorno}`, rotulo: 'Voltar' } }),
+        vazio('Este remédio não está mais na lista.'));
+    }
+    // Ao abrir a edição (ou recarregar a página nela), o formulário começa com os dados do
+    // remédio. Fora da edição, ele volta vazio, para adicionar.
+    if (editado && estadoUi.cadastro.editando !== editado.id) editarNoCadastro(editado);
+    if (!editado && estadoUi.cadastro.editando) limparFormularioDoCadastro();
 
     const estado = estadoUi.cadastro;
     const { form } = estado;
@@ -265,16 +297,46 @@ export default {
         }
         await ctx.atualizar({ focarEm: '#titulo-lista' });
       } catch (e) {
-        const campos = camposDoErro(e);
-        // Erro que não é de campo (ex.: sem conexão): aparece num aviso.
-        if (!campos) {
-          mostrarToast(e.message, { tipo: 'erro' });
-          return;
-        }
-        estado.erros = campos;
-        const primeiro = ORDEM_DOS_ERROS.find((c) => campos[c]);
-        await ctx.atualizar({ focarEm: focoDoErro(primeiro, form) });
+        await mostrarErroDoFormulario(e, estado, ctx);
       }
+    };
+
+    // "Salvar alterações" (edição): troca os dados do remédio no lugar e volta.
+    // No plano confirmado, a mudança fica pendente até a revisão no P02 (RN01).
+    const salvar = async () => {
+      // Sem mudança, não salva nada: no plano confirmado, abriria uma alteração vazia.
+      if (!P.formularioAlterado(editado, form)) {
+        limparFormularioDoCadastro();
+        mostrarToast(`Nada mudou em ${P.tituloItem(editado)}.`);
+        ctx.navegar(retorno);
+        return;
+      }
+      try {
+        const item = await ctx.api.atualizarItem(editado.id, form);
+        limparFormularioDoCadastro();
+        const titulo = P.tituloItem(item);
+        // Os dados foram salvos; se só a foto falhou, o aviso diz por quê.
+        if (item.avisoDaFoto) {
+          mostrarToast(`Alterações em ${titulo} salvas, mas a foto ficou como estava: ${item.avisoDaFoto}`, { tipo: 'erro' });
+        } else {
+          mostrarToast(`Alterações em ${titulo} salvas.`);
+        }
+        ctx.navegar(retorno);
+      } catch (e) {
+        await mostrarErroDoFormulario(e, estado, ctx);
+      }
+    };
+
+    // "Cancelar" (edição): volta sem salvar.
+    const cancelar = () => {
+      limparFormularioDoCadastro();
+      ctx.navegar(retorno);
+    };
+
+    // "Editar" num cartão da lista: abre esta tela com o remédio no formulário.
+    const editar = (id) => {
+      limparFormularioDoCadastro();
+      ctx.navegar(`/cadastro?editar=${encodeURIComponent(id)}`);
     };
 
     // Remover um remédio da lista, com "Desfazer" que o devolve à mesma posição.
@@ -297,7 +359,8 @@ export default {
       'aria-label': 'Dados do remédio',
       onsubmit: (e) => {
         e.preventDefault();
-        adicionar();
+        if (editado) salvar();
+        else adicionar();
       },
     },
     campo({
@@ -343,7 +406,22 @@ export default {
       atributos: { maxlength: P.LIMITES.obs },
       aoDigitar: (e) => { form.obs = e.target.value; limparErroDoCampo(e.target); },
     }),
-    botao({ texto: 'Adicionar à lista', icone: 'mais', variante: 'secundario', tipo: 'submit', foco: 'adicionar' }));
+    editado
+      ? h('div', { class: 'formulario-acoes' },
+        botao({ texto: 'Salvar alterações', icone: 'check', tipo: 'submit', foco: 'salvar' }),
+        botao({ texto: 'Cancelar', variante: 'secundario', foco: 'cancelar', aoClicar: cancelar }))
+      : botao({ texto: 'Adicionar à lista', icone: 'mais', variante: 'secundario', tipo: 'submit', foco: 'adicionar' }));
+
+    // Na edição, a tela é só o formulário: salvar ou cancelar.
+    if (editado) {
+      return h('section', { class: 'tela' },
+        cabecalho({
+          titulo: 'Editar medicamento',
+          subtitulo: 'Corrija o que estiver diferente da receita.',
+          voltar: { href: `#${retorno}`, rotulo: 'Cancelar e voltar' },
+        }),
+        formulario);
+    }
 
     // Lista dos remédios já adicionados. Na alteração, mostra como o plano vai ficar.
     const tituloDaLista = `${alteracao ? 'Como o plano fica' : 'No plano'} (${itens.length})`;
@@ -351,8 +429,10 @@ export default {
     if (itens.length === 0) {
       conteudoDaLista = vazio('Nenhum remédio ainda. Preencha os campos acima e toque em “Adicionar à lista”.');
     } else {
-      const cartoes = itens.map(({ item, novo }) => cartaoItem(item, {
+      const cartoes = itens.map(({ item, novo, alterado }) => cartaoItem(item, {
         novo,
+        alterado,
+        aoEditar: () => editar(item.id),
         aoRemover: () => remover(item.id),
         foco: `remover-${item.id}`,
       }));
@@ -366,7 +446,7 @@ export default {
     // na alteração, só quando algo mudou. A dica explica por que está desativado.
     const revisavel = P.podeRevisar(ctx.plano);
     const rotuloRevisar = alteracao ? 'Revisar alteração' : `Revisar plano (${itens.length})`;
-    const dica = alteracao ? 'Inclua ou remova um remédio para revisar.' : 'Adicione pelo menos um remédio para revisar.';
+    const dica = alteracao ? 'Inclua, edite ou remova um remédio para revisar.' : 'Adicione pelo menos um remédio para revisar.';
     const rodape = h('div', { class: 'rodape-acoes' },
       h('div', { class: 'rodape-interno' },
         botao({

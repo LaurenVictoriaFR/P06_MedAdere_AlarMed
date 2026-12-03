@@ -4,8 +4,9 @@ import {
   validarItem, formularioVazio, linhaPosologia, linhaDuracao, textoLembretes,
   planoVazio, comItemAdicionado, comItemRemovido, comItemReinserido, semAlteracao,
   temAlteracaoPendente, podeRevisar, confirmarPlano, compararAlteracao, normalizarItem,
+  comItemAtualizado, itemAlterado, formularioAlterado, formularioDoItem,
 } from '../js/dominio/plano.js';
-import { dosesDoDia, todosOsItens } from '../js/dominio/doses.js';
+import { dosesDoDia, todosOsItens, encontrarDose } from '../js/dominio/doses.js';
 import { em, item, planoConfirmado } from './ajuda.js';
 
 const HOJE = '2026-10-17';
@@ -103,4 +104,74 @@ test('item mantido na alteração conserva a vigência original', () => {
   const alterado = confirmarPlano(comItemAdicionado(plano, item({ nome: 'B' }, 'i2')), em(HOJE, '09:00'));
   const i1 = alterado.confirmado.itens.find((i) => i.id === 'i1');
   assert.equal(i1.inicio, '2026-10-01');
+});
+
+// ---------- Editar um remédio no lugar (BL-06) ----------
+
+test('BL-06: editar um remédio do plano confirmado deixa a alteração pendente, com ele marcado como alterado', () => {
+  const plano = planoConfirmado([item(), item({ nome: 'B' }, 'i2')], em(HOJE, '07:00'));
+  const editado = comItemAtualizado(plano, item({ horarios: ['09:00'] }, 'i1'));
+  assert.equal(temAlteracaoPendente(editado), true);
+  assert.equal(podeRevisar(editado), true);
+  const { itens, removidos } = compararAlteracao(editado);
+  assert.deepEqual(itens.map((x) => [x.item.id, x.novo, x.alterado]), [['i1', false, true], ['i2', false, false]]);
+  assert.deepEqual(removidos, [], 'editar não é remover e adicionar');
+  assert.deepEqual(editado.confirmado.itens[0].horarios, ['08:00'], 'o plano confirmado não muda até a revisão');
+});
+
+test('BL-06: editar de volta para os dados confirmados desfaz a pendência', () => {
+  const plano = planoConfirmado([item()], em(HOJE, '07:00'));
+  const editado = comItemAtualizado(plano, item({ horarios: ['09:00'] }, 'i1'));
+  const devolvido = comItemAtualizado(editado, item({}, 'i1'));
+  assert.equal(temAlteracaoPendente(devolvido), false);
+  assert.equal(devolvido.rascunho, null);
+});
+
+test('BL-06: no primeiro cadastro, editar troca o remédio no mesmo lugar da lista', () => {
+  const plano = comItemAdicionado(comItemAdicionado(planoVazio(), item()), item({ nome: 'B' }, 'i2'));
+  const editado = comItemAtualizado(plano, item({ nome: 'Losartana Potássica' }, 'i1'));
+  assert.deepEqual(editado.rascunho.map((i) => i.nome), ['Losartana Potássica', 'B']);
+  assert.deepEqual(compararAlteracao(editado).itens.map((x) => x.alterado), [false, false], 'sem plano confirmado, nada é "alterado"');
+  assert.throws(() => comItemAtualizado(plano, item({}, 'x9')), /item_inexistente/);
+});
+
+test('BL-06: confirmar a edição guarda a versão antiga no histórico e mantém o início do tratamento', () => {
+  const plano = planoConfirmado([item({ duracao: { tipo: 'dias', dias: 30 } })], em('2026-10-01', '07:00'));
+  const editado = comItemAtualizado(plano, item({ horarios: ['09:00'], duracao: { tipo: 'dias', dias: 40 } }, 'i1'));
+  const confirmado = confirmarPlano(editado, em(HOJE, '08:30'));
+
+  const [novo] = confirmado.confirmado.itens;
+  assert.equal(novo.id, 'i1');
+  assert.deepEqual(novo.horarios, ['09:00']);
+  assert.equal(novo.inicio, '2026-10-01', 'a duração conta do início original, como no servidor');
+  assert.equal(novo.fim, '2026-11-09');
+  assert.deepEqual(confirmado.encerrados.map((i) => [i.id, i.horarios.join()]), [['i1', '08:00']]);
+
+  // Até a confirmação vale o horário antigo; depois dela, o novo.
+  const horas = (data) => dosesDoDia(todosOsItens(confirmado), data).map((d) => d.hora);
+  assert.deepEqual(horas('2026-10-10'), ['08:00']);
+  assert.deepEqual(horas(HOJE), ['08:00', '09:00']);
+  assert.deepEqual(horas('2026-10-18'), ['09:00']);
+  // A dose das 08:00 de hoje ainda acha a versão dela, mesmo com as duas versões com o mesmo id.
+  assert.deepEqual(encontrarDose(todosOsItens(confirmado), `i1@${HOJE}T08:00`).item.horarios, ['08:00']);
+});
+
+test('BL-06: foto que aparece, some ou é trocada conta como alteração', () => {
+  const comFoto = item({ foto: 'data:image/jpeg;base64,AAAA' });
+  assert.equal(itemAlterado(comFoto, { ...comFoto }), false);
+  assert.equal(itemAlterado(comFoto, { ...comFoto, foto: null }), true);
+  assert.equal(itemAlterado(item(), comFoto), true);
+  assert.equal(itemAlterado(comFoto, { ...comFoto, fotoTrocada: true }), true);
+  assert.equal(itemAlterado(comFoto, { ...comFoto, obs: 'Em jejum' }), true);
+});
+
+test('BL-06: formulário da edição sem mudança não conta como alteração', () => {
+  const i = item({ horarios: ['20:00', '08:00'], obs: 'Em jejum' });
+  const f = formularioDoItem(i);
+  assert.equal(formularioAlterado(i, f), false);
+  assert.equal(formularioAlterado(i, { ...f, nome: ' Losartana ', horarios: ['20:00', '08:00', '20:00'] }), false,
+    'espaços, ordem e horário repetido não contam');
+  assert.equal(formularioAlterado(i, { ...f, qtd: 2 }), true);
+  assert.equal(formularioAlterado(i, { ...f, duracao: { tipo: 'ate', fim: '2026-12-31' } }), true);
+  assert.equal(formularioAlterado(i, { ...f, foto: 'data:image/jpeg;base64,BBBB' }), true);
 });

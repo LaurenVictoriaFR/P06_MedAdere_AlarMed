@@ -203,6 +203,13 @@
   gap: 24px;
 }
 
+/* Fim do formulário na edição de um remédio (P01): "Salvar alterações" e "Cancelar". */
+.formulario-acoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .campo,
 .grupo {
   display: flex;
@@ -457,6 +464,14 @@
   margin-top: 6px;
 }
 
+/* "Editar" em cima de "Remover", alinhados à direita do cartão. */
+.cartao-item-acoes {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
 .vazio {
   padding: 16px;
   border: 2px dashed var(--borda-campo);
@@ -495,6 +510,7 @@ p > .selo:only-child {
 }
 
 .badge-novo { background: var(--info-fundo); color: var(--info-texto); }
+.badge-alterado { background: var(--pendente-fundo); color: var(--pendente-texto); }
 .badge-sai { background: #fff; color: var(--nao-texto); }
 
 /* ---------- Avisos ---------- */

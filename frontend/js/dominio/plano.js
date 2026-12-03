@@ -56,6 +56,21 @@ export function formularioVazio() {
   };
 }
 
+// Formulário já preenchido com um remédio da lista, para editar (BL-06).
+export function formularioDoItem(item) {
+  return {
+    nome: item.nome,
+    concentracao: item.concentracao,
+    qtd: item.qtd,
+    unidade: item.unidade,
+    via: item.via,
+    horarios: [...item.horarios],
+    duracao: { ...item.duracao },
+    obs: item.obs ?? '',
+    foto: item.foto ?? null,
+  };
+}
+
 export function valorDaDuracao(duracao) {
   if (!duracao) return null;
   if (duracao.tipo === 'dias') return `d${duracao.dias}`;
@@ -202,10 +217,53 @@ function mesmosIds(a, b) {
   return b.every((i) => ids.has(i.id));
 }
 
+// ---------- Remédio editado (BL-06) ----------
+
+// Duração em texto, só para comparar: "continuo", "d7" ou "ate 2026-12-20".
+function chaveDaDuracao(duracao) {
+  return duracao.tipo === 'ate' ? `ate ${duracao.fim}` : valorDaDuracao(duracao);
+}
+
+// Os dados da receita são os mesmos? A foto é comparada à parte.
+function mesmaReceita(a, b) {
+  return a.nome === b.nome
+    && a.concentracao === b.concentracao
+    && a.qtd === b.qtd
+    && a.unidade === b.unidade
+    && a.via === b.via
+    && [...a.horarios].sort().join() === [...b.horarios].sort().join()
+    && chaveDaDuracao(a.duracao) === chaveDaDuracao(b.duracao)
+    && (a.obs ?? '') === (b.obs ?? '');
+}
+
+// A foto mudou se apareceu, sumiu ou foi trocada por outra. Quem salva a edição marca a
+// troca em `fotoTrocada`: com o servidor, o endereço da foto muda a cada versão do plano,
+// então comparar os endereços não diria se a imagem é outra.
+function mesmaFoto(antes, depois) {
+  return Boolean(antes.foto) === Boolean(depois.foto) && !depois.fotoTrocada;
+}
+
+// O remédio na alteração está diferente do que vale hoje?
+export function itemAlterado(antes, depois) {
+  return !mesmaReceita(antes, depois) || !mesmaFoto(antes, depois);
+}
+
+// O formulário da edição muda alguma coisa no remédio? Se não mudar, nada é salvo.
+export function formularioAlterado(item, f) {
+  return !mesmaReceita(item, normalizarItem(f, item.id)) || (f.foto ?? null) !== (item.foto ?? null);
+}
+
+// Mesmos remédios, com os mesmos dados: a alteração não muda nada no plano.
+function mesmosItens(rascunho, confirmados) {
+  if (!mesmosIds(rascunho, confirmados)) return false;
+  const porId = new Map(confirmados.map((i) => [i.id, i]));
+  return rascunho.every((i) => !itemAlterado(porId.get(i.id), i));
+}
+
 export function temAlteracaoPendente(plano) {
   return temPlanoConfirmado(plano)
     && plano.rascunho !== null
-    && !mesmosIds(plano.rascunho, itensConfirmados(plano));
+    && !mesmosItens(plano.rascunho, itensConfirmados(plano));
 }
 
 export function podeRevisar(plano) {
@@ -215,7 +273,7 @@ export function podeRevisar(plano) {
 
 // Se o rascunho voltou a ser igual ao confirmado, não há alteração pendente.
 function comRascunho(plano, rascunho) {
-  if (temPlanoConfirmado(plano) && mesmosIds(rascunho, itensConfirmados(plano))) {
+  if (temPlanoConfirmado(plano) && mesmosItens(rascunho, itensConfirmados(plano))) {
     return { ...plano, rascunho: null };
   }
   return { ...plano, rascunho };
@@ -235,18 +293,38 @@ export function comItemReinserido(plano, item, posicao) {
   return comRascunho(plano, lista);
 }
 
+// Troca os dados de um remédio da lista, no mesmo lugar (BL-06). Se ele já estava valendo,
+// a duração continua contando do início original, como no servidor.
+export function comItemAtualizado(plano, item) {
+  const lista = itensEmEdicao(plano);
+  const atual = lista.find((i) => i.id === item.id);
+  if (!atual) throw new Error('item_inexistente');
+  const novo = atual.inicio
+    ? { ...item, inicio: atual.inicio, fim: fimDoItem(item.duracao, atual.inicio) }
+    : item;
+  return comRascunho(plano, lista.map((i) => (i.id === item.id ? novo : i)));
+}
+
 export function semAlteracao(plano) {
   return { ...plano, rascunho: temPlanoConfirmado(plano) ? null : plano.rascunho };
 }
 
 // Para a revisão (P02) e para "Meu plano" (P07).
+// Cada item vem marcado como novo (entrou agora) ou alterado (editado, BL-06).
 export function compararAlteracao(plano) {
   const confirmados = itensConfirmados(plano);
-  const idsConfirmados = new Set(confirmados.map((i) => i.id));
+  const porId = new Map(confirmados.map((i) => [i.id, i]));
   const edicao = itensEmEdicao(plano);
   const idsEdicao = new Set(edicao.map((i) => i.id));
   return {
-    itens: edicao.map((item) => ({ item, novo: temPlanoConfirmado(plano) && !idsConfirmados.has(item.id) })),
+    itens: edicao.map((item) => {
+      const anterior = porId.get(item.id);
+      return {
+        item,
+        novo: temPlanoConfirmado(plano) && !anterior,
+        alterado: Boolean(anterior) && itemAlterado(anterior, item),
+      };
+    }),
     removidos: confirmados.filter((i) => !idsEdicao.has(i.id)),
   };
 }
@@ -257,20 +335,39 @@ export function fimDoItem(duracao, inicio) {
   return null;
 }
 
+// A marca `fotoTrocada` só serve enquanto a alteração está pendente.
+function semMarcaDaFoto(item) {
+  const copia = { ...item };
+  delete copia.fotoTrocada;
+  return copia;
+}
+
 // Aplica a revisão: o rascunho vira o plano confirmado a partir de `agora`.
-// Itens que já estavam no plano mantêm a vigência original.
-// Itens que saíram vão para `encerrados`, para o histórico do painel.
+// Itens que já estavam no plano e não mudaram mantêm a vigência original.
+// Item editado (BL-06): a versão nova vale a partir de agora, mas a duração continua
+// contando do início original; a versão antiga vai para `encerrados`, como os itens que
+// saíram, para o histórico do painel e as doses antigas.
 export function confirmarPlano(plano, agora) {
   if (!podeRevisar(plano)) throw new Error('nada_a_confirmar');
   const instante = agora.toISOString();
   const hoje = dataISO(agora);
   const anteriores = new Map(itensConfirmados(plano).map((i) => [i.id, i]));
+  const versoesAntigas = [];
 
-  const itens = plano.rascunho.map((i) => anteriores.get(i.id) ?? {
-    ...i,
-    vigenteDesde: instante,
-    inicio: hoje,
-    fim: fimDoItem(i.duracao, hoje),
+  const itens = plano.rascunho.map((i) => {
+    const anterior = anteriores.get(i.id);
+    // Remédio novo: começa agora.
+    if (!anterior) return { ...i, vigenteDesde: instante, inicio: hoje, fim: fimDoItem(i.duracao, hoje) };
+    // Remédio que não mudou: fica como estava.
+    if (!itemAlterado(anterior, i)) return anterior;
+    // Remédio editado.
+    versoesAntigas.push({ ...anterior, encerradoEm: instante });
+    return {
+      ...semMarcaDaFoto(i),
+      vigenteDesde: instante,
+      inicio: anterior.inicio,
+      fim: fimDoItem(i.duracao, anterior.inicio),
+    };
   });
 
   const ficam = new Set(itens.map((i) => i.id));
@@ -281,6 +378,6 @@ export function confirmarPlano(plano, agora) {
   return {
     confirmado: { itens, confirmadoEm: instante },
     rascunho: null,
-    encerrados: [...(plano.encerrados ?? []), ...saem],
+    encerrados: [...(plano.encerrados ?? []), ...saem, ...versoesAntigas],
   };
 }

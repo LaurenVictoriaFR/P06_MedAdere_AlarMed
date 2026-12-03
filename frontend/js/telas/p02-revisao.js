@@ -64,10 +64,10 @@ export default {
       texto: 'Compare cada item com a receita. O AlarMed guarda o que você digitou: ele não sugere nem corrige doses.',
     });
 
-    // Lista de como o plano fica (com os itens novos marcados).
+    // Lista de como o plano fica (com os itens novos e os alterados marcados).
     const tituloDoPlano = `${alteracao ? 'Como o plano fica' : 'Plano completo'} (${itens.length})`;
     const conteudoDoPlano = itens.length
-      ? h('div', { class: 'lista-itens' }, itens.map(({ item, novo }) => cartaoItem(item, { novo })))
+      ? h('div', { class: 'lista-itens' }, itens.map(({ item, novo, alterado }) => cartaoItem(item, { novo, alterado })))
       : h('p', { class: 'vazio' }, 'O plano fica sem remédios. Nenhum lembrete será enviado.');
     const secaoDoPlano = h('section', { class: 'secao', 'aria-labelledby': 'titulo-plano' },
       h('h2', { id: 'titulo-plano' }, tituloDoPlano),

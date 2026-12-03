@@ -202,18 +202,26 @@ export function badge(texto, tipo) {
   return h('span', { class: `badge badge-${tipo}` }, texto);
 }
 
-export function cartaoItem(item, { novo = false, removido = false, aoRemover = null, foco = null } = {}) {
+// Cartão de um remédio. "Editar" e "Remover" só aparecem nas telas em que o plano pode mudar.
+// `foco` é a chave do botão "Remover"; a do "Editar" sai do id do item.
+export function cartaoItem(item, {
+  novo = false, alterado = false, removido = false, aoEditar = null, aoRemover = null, foco = null,
+} = {}) {
   const titulo = tituloItem(item);
+  const acoes = (aoEditar || aoRemover) && h('div', { class: 'cartao-item-acoes' },
+    aoEditar && botaoTexto({ texto: 'Editar', aoClicar: aoEditar, rotulo: `Editar ${titulo}`, foco: `editar-${item.id}` }),
+    aoRemover && botaoTexto({ texto: 'Remover', aoClicar: aoRemover, rotulo: `Remover ${titulo}`, foco, perigo: true }));
   return h('article', { class: `cartao-item${removido ? ' cartao-item-removido' : ''}` },
     item.foto && h('img', { class: 'cartao-item-foto', src: item.foto, alt: '', width: 64, height: 64 }),
     h('div', { class: 'cartao-item-textos' },
       h('h3', { class: 'cartao-item-titulo' }, removido ? h('del', {}, titulo) : titulo),
       h('p', {}, removido ? h('del', {}, linhaPosologia(item)) : linhaPosologia(item)),
       !removido && h('p', { class: 'texto-suave' }, linhaDuracao(item)),
-      (novo || removido) && h('p', { class: 'cartao-item-badges' },
+      (novo || alterado || removido) && h('p', { class: 'cartao-item-badges' },
         novo && badge('Novo', 'novo'),
+        alterado && badge('Alterado', 'alterado'),
         removido && badge('Sai do plano', 'sai'))),
-    aoRemover && botaoTexto({ texto: 'Remover', aoClicar: aoRemover, rotulo: `Remover ${titulo}`, foco, perigo: true }));
+    acoes);
 }
 
 export function vazio(texto) {

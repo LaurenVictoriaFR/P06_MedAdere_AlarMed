@@ -155,6 +155,21 @@ export async function removerItem(id) {
   });
 }
 
+// Edita um remédio da lista no lugar (BL-06). No plano confirmado, vira alteração pendente.
+export async function atualizarItem(id, formulario) {
+  const { valido, erros } = P.validarItem(formulario, dataISO(relogio.agora()));
+  if (!valido) throw erro('dados_invalidos', erros);
+  return dadosDaSessao((d) => {
+    if (!P.itensEmEdicao(d.plano).some((i) => i.id === id)) throw erro('item_inexistente');
+    const item = P.normalizarItem(formulario, id);
+    // Aqui a foto é a própria imagem: dá para saber se é outra que não a do plano confirmado.
+    const original = P.itensConfirmados(d.plano).find((i) => i.id === id);
+    if (original?.foto && item.foto && item.foto !== original.foto) item.fotoTrocada = true;
+    d.plano = P.comItemAtualizado(d.plano, item);
+    return P.itensEmEdicao(d.plano).find((i) => i.id === id);
+  });
+}
+
 // Usado pelo "Desfazer" depois de remover.
 export async function reinserirItem(item, posicao) {
   return dadosDaSessao((d) => {

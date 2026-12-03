@@ -16,10 +16,16 @@ export const modoReal = true;
 const servidor = { confirmado: null, edicao: null, anteriores: new Map() };
 let planoTraduzido = null;
 
+// Cópias da alteração (ids do servidor) que ganharam outra foto na edição (BL-06).
+// O servidor só diz se o item tem foto (temFoto), e não se ela é outra; por isso o
+// adaptador lembra a troca enquanto a página está aberta.
+const fotosTrocadas = new Set();
+
 function esquecerPlano() {
   servidor.confirmado = null;
   servidor.edicao = null;
   servidor.anteriores.clear();
+  fotosTrocadas.clear();
   planoTraduzido = null;
 }
 
@@ -153,6 +159,8 @@ export function traduzirItem(i, plano, { naEdicao = false } = {}) {
     obs: i.observacao ?? '',
     // A foto é do item desta versão: na alteração, a cópia tem a foto do original.
     foto: i.temFoto ? urlDaFoto(plano.id, i.id) : null,
+    // A cópia ganhou outra foto na edição: conta como alteração (ver fotosTrocadas).
+    ...(naEdicao && fotosTrocadas.has(i.id) ? { fotoTrocada: true } : {}),
     inicio,
     fim: P.fimDoItem(duracao, inicio),
     vigenteDesde: plano.confirmadoEm ?? `${inicio}T00:00:00Z`,
@@ -222,6 +230,8 @@ export async function obterPlano() {
     if (rascunho?.planoAnteriorId === servidor.confirmado.id) servidor.edicao = rascunho;
     await buscarVersoesAnteriores();
   }
+  // Sem alteração aberta (confirmada ou descartada), não há foto trocada para lembrar.
+  if (!servidor.edicao) fotosTrocadas.clear();
 
   planoTraduzido = traduzirPlano();
   return planoTraduzido;
@@ -269,15 +279,15 @@ export async function confirmarPlano() {
   return planoTraduzido;
 }
 
-export async function adicionarItem(f) {
-  // Mesmas validações do mock, mais o limite do campo dosagem do servidor.
+// Corpo do POST e do PUT de itens (ItemDoPlanoRequest). Antes, as mesmas validações do mock,
+// mais o limite do campo dosagem do servidor.
+function corpoDoItem(f) {
   const { valido, erros } = P.validarItem(f, dataISO(relogio.agora()));
   const dosagem = `${f.concentracao?.trim()} · ${P.textoQuantidade(f)}`;
   if (dosagem.length > 60) erros.concentracao = 'Concentração e quantidade juntas devem ter até 60 caracteres.';
   if (!valido || Object.keys(erros).length) throw new ErroApi('Dados inválidos.', { camposInvalidos: erros });
 
-  await exigirEdicao();
-  servidor.edicao = await post(`/planos/${servidor.edicao.id}/itens`, {
+  return {
     nomeMedicamento: f.nome.trim(),
     dosagem,
     viaAdministracao: f.via,
@@ -285,7 +295,13 @@ export async function adicionarItem(f) {
     duracaoTratamento: textoDaDuracao(f.duracao),
     horarios: [...new Set(f.horarios)].sort(),
     observacao: f.obs?.trim() || null,
-  });
+  };
+}
+
+export async function adicionarItem(f) {
+  const corpo = corpoDoItem(f);
+  await exigirEdicao();
+  servidor.edicao = await post(`/planos/${servidor.edicao.id}/itens`, corpo);
 
   // O servidor põe o item novo no fim da lista. A foto só pode ir depois que o item existe.
   const novo = servidor.edicao.itens.at(-1);
@@ -302,6 +318,43 @@ export async function adicionarItem(f) {
 
   planoTraduzido = traduzirPlano();
   const item = planoTraduzido.rascunho.at(-1);
+  return avisoDaFoto ? { ...item, avisoDaFoto } : item;
+}
+
+// Edita um remédio no lugar (BL-06): PUT na versão em edição, com o mesmo corpo do POST.
+// O servidor mantém o id, o item de origem, o início do tratamento e a foto. Assim, na
+// alteração, o remédio aparece como alterado, e não como removido e adicionado de novo.
+export async function atualizarItem(id, f) {
+  const corpo = corpoDoItem(f);
+  await exigirEdicao();
+  // `id` é o id que as telas conhecem; na alteração, a cópia tem outro id no servidor.
+  const copia = servidor.edicao.itens.find((i) => (i.itemOrigemId ?? i.id) === id);
+  if (!copia) throw new ErroApi('Este remédio não está mais na lista.', { status: 404 });
+
+  servidor.edicao = await requisitar(`/planos/${servidor.edicao.id}/itens/${copia.id}`, {
+    method: 'PUT', body: JSON.stringify(corpo),
+  });
+  const editado = servidor.edicao.itens.find((i) => i.id === copia.id);
+
+  // A foto tem rota própria (RF008) e só muda se a pessoa trocou ou tirou a foto.
+  // No formulário, uma foto escolhida agora é data URL; a que já estava é o endereço dela.
+  let avisoDaFoto = null;
+  try {
+    if (typeof f.foto === 'string' && f.foto.startsWith('data:')) {
+      await enviarFoto(editado, arquivoDaFoto(f.foto));
+      fotosTrocadas.add(editado.id);
+    } else if (!f.foto && editado.temFoto) {
+      await requisitar(`/planos/${servidor.edicao.id}/itens/${editado.id}/foto`, { method: 'DELETE' });
+      editado.temFoto = false;
+      fotosTrocadas.delete(editado.id);
+    }
+  } catch (e) {
+    // Os dados do remédio já foram salvos; só a foto ficou como estava. A tela avisa.
+    avisoDaFoto = e.message;
+  }
+
+  planoTraduzido = traduzirPlano();
+  const item = planoTraduzido.rascunho.find((i) => i.idServidor === editado.id);
   return avisoDaFoto ? { ...item, avisoDaFoto } : item;
 }
 
@@ -322,17 +375,16 @@ export async function removerItem(id) {
 
 // "Desfazer" depois de remover um item.
 export async function reinserirItem(item) {
-  const { confirmado, edicao } = servidor;
-
   // Na alteração, se tirar um remédio do plano confirmado foi a única mudança, cancelar a
   // alteração devolve o plano exatamente como estava (o servidor não recria a ligação da
   // cópia com o item original, então reinserir faria o remédio parecer novo).
-  if (confirmado && edicao) {
-    const idsConfirmados = new Set(confirmado.itens.map((i) => i.id));
-    const idsNaEdicao = edicao.itens.map((i) => i.itemOrigemId ?? i.id);
-    const soFaltavaEste = idsConfirmados.has(item.id)
-      && idsNaEdicao.length + 1 === idsConfirmados.size
-      && idsNaEdicao.every((idItem) => idsConfirmados.has(idItem));
+  // "Única mudança" inclui as edições (BL-06): o remédio não pode ter sido editado antes de
+  // sair, e nenhum outro pode ter sido editado, senão cancelar jogaria essas edições fora.
+  if (servidor.confirmado && servidor.edicao) {
+    const original = planoTraduzido.confirmado.itens.find((i) => i.id === item.id);
+    const soFaltavaEste = Boolean(original)
+      && !P.itemAlterado(original, item)
+      && !P.temAlteracaoPendente({ ...planoTraduzido, rascunho: [...planoTraduzido.rascunho, original] });
     if (soFaltavaEste) {
       await descartarAlteracao();
       return item;
