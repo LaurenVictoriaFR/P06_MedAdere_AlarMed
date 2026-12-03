@@ -1,5 +1,5 @@
 // P07 · Meu plano (RF010, RN01, UC-04).
-// Remover e adicionar viram uma alteração pendente; os lembretes seguem o plano
+// Editar, remover e adicionar viram uma alteração pendente; os lembretes seguem o plano
 // confirmado até a revisão no P02. F11: botão "Sair" no cabeçalho.
 
 import { h, cabecalho, botao, botaoTexto, cartaoItem, aviso, vazio } from '../ui/componentes.js';
@@ -33,6 +33,12 @@ export default {
       await ctx.atualizar({ focarEm: '#titulo-remedios' });
     };
 
+    // Editar um remédio (BL-06): abre o P01 com os dados dele e, ao salvar, volta para cá.
+    const editar = (item) => {
+      limparFormularioDoCadastro();
+      ctx.navegar(`/cadastro?editar=${encodeURIComponent(item.id)}&de=plano`);
+    };
+
     // Descartar: joga fora a alteração pendente; o plano confirmado continua igual.
     const descartar = async () => {
       await ctx.api.descartarAlteracao();
@@ -54,9 +60,11 @@ export default {
         botaoTexto({ texto: 'Descartar alteração', aoClicar: descartar, foco: 'descartar' })),
     });
 
-    // Remédios do plano. Sem o botão "Remover" quando o plano é só de leitura.
-    const cartoes = itens.map(({ item, novo }) => cartaoItem(item, {
+    // Remédios do plano. Sem "Editar" e "Remover" quando o plano é só de leitura.
+    const cartoes = itens.map(({ item, novo, alterado }) => cartaoItem(item, {
       novo,
+      alterado,
+      aoEditar: somenteLeitura ? null : () => editar(item),
       aoRemover: somenteLeitura ? null : () => remover(item),
       foco: `remover-${item.id}`,
     }));

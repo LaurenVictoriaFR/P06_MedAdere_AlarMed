@@ -120,12 +120,13 @@ export function podeCorrigir(dose, registro, agora) {
 }
 
 // Localiza a dose a partir do id e confere se ela existe no plano.
+// Um remédio editado tem duas versões com o mesmo id (a encerrada e a que vale agora):
+// a dose é da versão que valia no horário dela.
 export function encontrarDose(itens, id) {
   const partes = lerIdDose(id);
   if (!partes) return null;
-  const item = itens.find((i) => i.id === partes.itemId);
-  if (!item || !existeDose(item, partes.data, partes.hora)) return null;
-  return montarDose(item, partes.data, partes.hora);
+  const item = itens.find((i) => i.id === partes.itemId && existeDose(i, partes.data, partes.hora));
+  return item ? montarDose(item, partes.data, partes.hora) : null;
 }
 
 // Mesma checagem que o backend deve fazer. Devolve o código do erro ou null.

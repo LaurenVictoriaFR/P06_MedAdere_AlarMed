@@ -16,6 +16,7 @@ sessão e converte respostas no formato das telas.
 | GET /planos/rascunho | Retoma rascunho em revisão/edição; 404 se inexistente |
 | POST /planos | Inicia/retoma edição |
 | POST /planos/{id}/itens | Adiciona ItemDoPlanoRequest |
+| PUT /planos/{id}/itens/{itemId} | Edita o item no lugar (BL-06), com o mesmo corpo do POST |
 | DELETE /planos/{id}/itens/{itemId} | Remove item do rascunho |
 | POST /planos/{id}/revisar | Entra em revisão |
 | POST /planos/{id}/editar | Volta para edição |
@@ -34,8 +35,9 @@ Contrato completo em `docs/CONTRATO_BLOCO_C.md` (Bloco C). Como o front usa:
 | Momento na tela | Rota |
 | --- | --- |
 | Abrir o app | `GET /planos/atual` e `GET /planos/rascunho`. Um rascunho com `planoAnteriorId` igual ao id do plano confirmado é a alteração pendente |
-| Primeira mudança no P07 ou no P01 (remover ou adicionar) | `POST /planos/{idConfirmado}/alteracao` abre a versão em edição, com cópia dos itens. Abrir a tela sozinho não cria nada |
-| Remover ou adicionar na alteração | `DELETE` e `POST` nos itens da versão em edição (`{idNovo}`) |
+| Primeira mudança no P07 ou no P01 (editar, remover ou adicionar) | `POST /planos/{idConfirmado}/alteracao` abre a versão em edição, com cópia dos itens. Abrir a tela sozinho não cria nada |
+| Editar, remover ou adicionar na alteração | `PUT`, `DELETE` e `POST` nos itens da versão em edição (`{idNovo}`) |
+| "Editar" um remédio (P07 ou P01) e "Salvar alterações" | `PUT /planos/{idNovo}/itens/{idDaCopia}` (BL-06). A cópia mantém o `itemOrigemId` e o início do tratamento, então o remédio aparece como **Alterado** no P07 e no P02, e não como removido e novo. Sem mudança no formulário, nada é enviado |
 | "Desfazer" uma remoção | Se ela foi a única mudança, `DELETE /planos/{idNovo}` cancela a alteração e o plano volta como estava; senão, o remédio volta como item novo |
 | Abrir o P02, "Voltar e editar", "Confirmar e salvar" | `revisar`, `editar` e `confirmar` na versão em edição. Na confirmação, o servidor encerra a versão anterior |
 | "Descartar alteração" | `DELETE /planos/{idNovo}` (UC-04 A3); o plano confirmado continua valendo |
@@ -58,8 +60,10 @@ confirmado, ela entra pela alteração e passa pela revisão.
 | Mostrar a foto (P01, P02, P03, P07) | `GET /planos/{id}/itens/{itemId}/foto` direto num `<img>`; o cookie da sessão vai junto. O servidor manda sem cache, e o `?v=` no fim da URL muda a cada foto enviada |
 | Alteração (UC-04) | A cópia do item mantém a foto e a observação do original; a URL usa a versão em edição e o id da cópia |
 | "Desfazer" uma remoção | O servidor apaga a foto junto com o item, então o adaptador baixa a foto antes de remover e manda de novo ao reinserir |
+| "Salvar alterações" com outra foto ou sem foto (BL-06) | Depois do `PUT` do item, `PUT .../foto` com a foto nova ou `DELETE /planos/{id}/itens/{itemId}/foto` na cópia em edição. Sem mexer na foto, nenhuma das duas. A foto do plano confirmado não muda |
 
-O item traz `temFoto` (boolean) e `observacao` (texto ou null).
+O item traz `temFoto` (boolean) e `observacao` (texto ou null). Como o servidor não diz
+se a foto da cópia é outra, o adaptador lembra a troca enquanto a página está aberta.
 
 ## Doses e registros
 

@@ -49,7 +49,7 @@ job `frontend`.
 | Tela | Rota | Requisitos |
 |---|---|---|
 | P08 Entrar / Criar conta | `#/entrar` | RF009, RF001, UC-05, UC-06 |
-| P01 Cadastro / Adicionar medicamento | `#/cadastro` | RF002, RF008, RN01, UC-01 |
+| P01 Cadastro / Adicionar / Editar medicamento | `#/cadastro`, `#/cadastro?editar=<id>` | RF002, RF008, RN01, UC-01, UC-04 (BL-06) |
 | P02 Revisão e confirmação | `#/revisao` | RF002, RF010, RN01, RN05, UC-08 |
 | P03 Doses de hoje | `#/hoje` | RF004, RN02, UC-02 |
 | P04 Painel do mês (com "Imprimir ou salvar em PDF") | `#/painel?mes=AAAA-MM` | RF005, UC-03 |
@@ -87,7 +87,7 @@ Regras do código:
 ## Limitações desta versão
 
 - **Foto da caixa e observação:** funcionam com a API real a partir do PR #25 do back-end (RF008). A foto vai reduzida para JPEG de até 640 px.
-- **Alterar o plano (P07):** funciona com a API real (UC-04). A mudança fica pendente até a revisão no P02, e o plano confirmado continua valendo até lá. Editar um item ainda é remover e adicionar de novo. "Desfazer" uma remoção só devolve o item igual quando ela foi a única mudança; nos outros casos, o remédio volta como item novo.
+- **Alterar o plano (P07):** funciona com a API real (UC-04). A mudança fica pendente até a revisão no P02, e o plano confirmado continua valendo até lá. "Editar" muda o remédio no lugar (BL-06), e ele aparece como **Alterado**; se só a foto foi trocada e a página for recarregada antes da revisão, essa troca deixa de aparecer como alteração, porque o servidor não diz se a foto é outra. "Desfazer" uma remoção só devolve o item igual quando ela foi a única mudança; nos outros casos, o remédio volta como item novo.
 - **Painel:** as taxas são calculadas no aparelho, com as doses e os registros do servidor.
 - **Push:** o recebimento com o app fechado ainda não foi validado num aparelho real. No iPhone, só com o app na Tela de Início (iOS 16.4+).
 - **Login:** sem bloqueio por tentativas, e a sessão fica na memória do servidor. Use só dados fictícios.
