@@ -49,9 +49,11 @@ function gerarId(prefixo) {
   return `${prefixo}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
-// Mesmo formato do ContaResponse do back-end.
+// Mesmo formato do ContaResponse do back-end: `nome` é quem usa o app e
+// `nomePaciente`, quem faz o tratamento. Conta sem esse campo (a de demonstração e as
+// criadas antes dele) é de quem cuida de si: o paciente é o próprio usuário.
 function publico(u) {
-  return u ? { id: u.id, nome: u.nome, email: u.email } : null;
+  return u ? { id: u.id, nome: u.nome, nomePaciente: u.nomePaciente ?? u.nome, email: u.email } : null;
 }
 
 function usuarioDaSessao(db) {
@@ -84,8 +86,8 @@ export async function sessao() {
   return publico(db.usuarios.find((u) => u.id === db.sessao));
 }
 
-// Corpo igual ao CadastroRequest: nome, email, senha, confirmacaoSenha,
-// dataNascimento (AAAA-MM-DD), telefone (opcional) e aceiteTermos.
+// Corpo igual ao CadastroRequest: nome, nomePaciente (opcional), email, senha,
+// confirmacaoSenha, dataNascimento (AAAA-MM-DD), telefone (opcional) e aceiteTermos.
 export async function criarConta(formulario) {
   const { valido, erros, dados } = C.validarCadastro(formulario, dataISO(relogio.agora()));
   if (!valido) throw erro('dados_invalidos', erros);
@@ -96,6 +98,8 @@ export async function criarConta(formulario) {
     const usuario = {
       id: gerarId('u'),
       nome: dados.nome,
+      // Em branco, o paciente é quem cria a conta, como no back-end.
+      nomePaciente: dados.nomePaciente ?? dados.nome,
       email: dados.email,
       senha: dados.senha, // texto puro: ver aviso no topo do arquivo
       dataNascimento: dados.dataNascimento,

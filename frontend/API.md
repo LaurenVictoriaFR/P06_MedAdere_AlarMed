@@ -8,7 +8,7 @@ sessão e converte respostas no formato das telas.
 
 | Método e rota | Função |
 | --- | --- |
-| POST /contas | Cadastra paciente e abre sessão; 201 |
+| POST /contas | Cadastra a conta e o paciente e abre sessão; 201. `nomePaciente` é opcional: em branco, o paciente é quem cria a conta |
 | POST /login | Abre sessão; 200 |
 | GET /sessao | `{conta, agora, fuso}`; 401 sem sessão |
 | POST /logout | Invalida sessão; 204 |
@@ -22,6 +22,11 @@ sessão e converte respostas no formato das telas.
 | POST /planos/{id}/editar | Volta para edição |
 | POST /planos/{id}/confirmar | Exige revisão e gera doses |
 | DELETE /planos/{id} | Descarta cadastro ainda não confirmado |
+
+A conta (resposta de `POST /contas` e `POST /login`, e `conta` em `GET /sessao`) vem como
+`{id, nome, nomePaciente, email}`: `nome` é quem usa o app e `nomePaciente`, quem faz o
+tratamento. Os dois são iguais quando a pessoa cuida de si. O relatório do painel (P04)
+mostra o `nomePaciente`.
 
 PlanoResponse acrescenta confirmadoEm (Instant), fusoHorario (ZoneId textual).
 A duração por item continua em texto validado. O adaptador traduz concentração e

@@ -209,7 +209,8 @@ function cartaoTaxaAtual(atual, medicamentos, escolhido, aoEscolher) {
 function cabecalhoDoRelatorio(usuario, agora, mes) {
   return h('div', { class: 'so-impressao relatorio-cabecalho' },
     h('p', { class: 'relatorio-titulo' }, `AlarMed · Relatório de adesão · ${mesPorExtenso(mes)}`),
-    h('p', {}, `Paciente: ${usuario?.nome ?? '—'}`),
+    // Quem faz o tratamento, que pode não ser quem usa o app (cuidador).
+    h('p', {}, `Paciente: ${usuario?.nomePaciente ?? usuario?.nome ?? '—'}`),
     h('p', {}, `Gerado em ${dataBR(dataISO(agora))}, às ${horaHM(agora)}.`));
 }
 

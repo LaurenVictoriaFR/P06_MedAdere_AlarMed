@@ -8,7 +8,7 @@ function inicial() {
     entrar: {
       modo: 'entrar', email: '', senha: '',
       // Só em "Criar conta" (UC-05)
-      nome: '', dataNascimento: '', telefone: '', confirmacaoSenha: '', aceiteTermos: false,
+      nome: '', nomePaciente: '', dataNascimento: '', telefone: '', confirmacaoSenha: '', aceiteTermos: false,
       erros: {}, erroGeral: '',
     },
     // `editando`: id do remédio aberto para edição no P01 (BL-06), ou null para adicionar.
