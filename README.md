@@ -1,8 +1,9 @@
 # AlarMed
 
 PWA de adesão medicamentosa do Projeto Integrador P06 (COMP0503, UFS).
-Esta versão integra o Bloco D à base existente: doses persistidas, consumo,
-agendador, Web Push e telas conectadas à API real.
+A versão 1.0.0 reúne conta e login, plano medicamentoso com revisão obrigatória e
+alteração após a confirmação, foto da caixa, doses com registro de consumo,
+lembretes por Web Push e painel de adesão.
 
 ## Primeiro teste local
 
@@ -157,6 +158,12 @@ O teste real usa a aplicação Java na porta 8080. `?agora=...` só funciona jun
 - `docs/PENDENCIAS_RELATORIO.md`: próximas tarefas de documentação e validação humana.
 - `docs/VALIDACAO.md`: resultados e limites da verificação desta entrega.
 
-Alteração de plano confirmado (UC-04), fotos, observações estruturadas da receita,
-exclusão de conta e implantação final continuam para o P4. O painel existente do
-Bloco E recebe registros reais; seu cálculo ainda é realizado pelo front-end.
+Limitações desta versão:
+
+- cada conta tem um único paciente; o nome dele é opcional no cadastro e, em branco,
+  vale o nome do usuário. A data de nascimento registrada é a do usuário;
+- o painel recebe registros reais, mas o cálculo da adesão é feito no front-end;
+- não há bloqueio de login por tentativas;
+- não há exclusão de conta;
+- as observações da receita são texto livre, sem campos estruturados;
+- o recebimento de push com o app fechado não foi validado em aparelho real.
