@@ -50,7 +50,12 @@ public class ContaService {
 		ContaUsuario conta = contaRepository.save(
 				new ContaUsuario(request.nome(), email, passwordEncoder.encode(request.senha()), request.dataNascimento(), request.telefone()));
 
-		return pacienteRepository.save(new Paciente(conta, request.nome()));
+		return pacienteRepository.save(new Paciente(conta, nomeDoPaciente(request)));
+	}
+
+	private String nomeDoPaciente(CadastroRequest request) {
+		String informado = request.nomePaciente();
+		return informado == null || informado.isBlank() ? request.nome() : informado.strip();
 	}
 
 	public Paciente entrar(LoginRequest request) {

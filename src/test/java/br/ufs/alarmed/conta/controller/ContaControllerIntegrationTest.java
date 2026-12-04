@@ -1,6 +1,7 @@
 package br.ufs.alarmed.conta.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -218,6 +219,63 @@ class ContaControllerIntegrationTest {
 
         assertThat(sessao.isInvalid()).isTrue();
         mockMvc.perform(post("/planos").session(sessao)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void cadastroSemNomeDoPacienteUsaONomeDoUsuario() throws Exception {
+        cadastrar("lauren@exemplo.test", SENHA, SENHA, true)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nome").value("Lauren"))
+                .andExpect(jsonPath("$.nomePaciente").value("Lauren"));
+    }
+
+    @Test
+    void cadastroComNomeDoPacienteEmBrancoUsaONomeDoUsuario() throws Exception {
+        cadastrarComPaciente("   ")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nomePaciente").value("Lauren"));
+    }
+
+    @Test
+    void cadastroComNomeDoPacienteGuardaUsuarioEPacienteSeparados() throws Exception {
+        MockHttpSession sessao = (MockHttpSession) cadastrarComPaciente("  Antônio Souza ")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nome").value("Lauren"))
+                .andExpect(jsonPath("$.nomePaciente").value("Antônio Souza"))
+                .andReturn().getRequest().getSession(false);
+
+        mockMvc.perform(get("/sessao").session(sessao))
+                .andExpect(jsonPath("$.conta.nome").value("Lauren"))
+                .andExpect(jsonPath("$.conta.nomePaciente").value("Antônio Souza"));
+        login("lauren@exemplo.test", SENHA)
+                .andExpect(jsonPath("$.nome").value("Lauren"))
+                .andExpect(jsonPath("$.nomePaciente").value("Antônio Souza"));
+    }
+
+    @Test
+    void cadastroComNomeDoPacienteAcimaDe120CaracteresRetorna400() throws Exception {
+        cadastrarComPaciente("a".repeat(121))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.camposInvalidos.nomePaciente").exists());
+    }
+
+    private ResultActions cadastrarComPaciente(String nomePaciente) throws Exception {
+        String corpo = """
+                {
+                  "nome": "Lauren",
+                  "nomePaciente": "%s",
+                  "email": "lauren@exemplo.test",
+                  "senha": "%s",
+                  "confirmacaoSenha": "%s",
+                  "dataNascimento": "1956-05-14",
+                  "aceiteTermos": true
+                }
+                """.formatted(nomePaciente, SENHA, SENHA);
+
+        return mockMvc.perform(post("/contas")
+                .contentType(MediaType.APPLICATION_JSON)
+                .characterEncoding("UTF-8")
+                .content(corpo));
     }
 
     private ResultActions cadastrar(String email, String senha, String confirmacao, boolean aceiteTermos)
