@@ -19,7 +19,10 @@ public record CadastroRequest(
 		@Size(max = 120, message = "O nome do usuário pode ter no máximo 120 caracteres.") 
 		String nome,
 
-		@NotBlank(message = "Informe o email do usuário.") 
+		@Size(max = 120, message = "O nome do paciente pode ter no máximo 120 caracteres.")
+		String nomePaciente,
+
+		@NotBlank(message = "Informe o email do usuário.")
 		@Size(max = 120, message = "O email pode ter no máximo 120 caracteres.") 
 		@Email(message = "Informe um email válido.") 
 		String email,
