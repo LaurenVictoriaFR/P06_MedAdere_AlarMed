@@ -4,7 +4,7 @@
 
 import { dataValida } from './tempo.js';
 
-export const LIMITES_CONTA = Object.freeze({ nome: 120, email: 120, senhaMin: 8, senhaMax: 100, senhaBytes: 72, telefone: 20 });
+export const LIMITES_CONTA = Object.freeze({ nome: 120, nomePaciente: 120, email: 120, senhaMin: 8, senhaMax: 100, senhaBytes: 72, telefone: 20 });
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // De 8 a 100 caracteres, com pelo menos uma letra e um número (mesma regra do back-end).
@@ -29,6 +29,8 @@ function resultado(erros, dados) {
 export function validarCadastro(f, hoje) {
   const dados = {
     nome: String(f.nome ?? '').trim(),
+    // Opcional: em branco (null), o paciente é quem cria a conta, como no back-end.
+    nomePaciente: String(f.nomePaciente ?? '').trim() || null,
     email: normalizarEmail(f.email),
     senha: String(f.senha ?? ''),
     confirmacaoSenha: String(f.confirmacaoSenha ?? ''),
@@ -40,6 +42,9 @@ export function validarCadastro(f, hoje) {
 
   if (!dados.nome) erros.nome = 'Informe o nome do usuário.';
   else if (dados.nome.length > LIMITES_CONTA.nome) erros.nome = 'O nome do usuário pode ter no máximo 120 caracteres.';
+  if (dados.nomePaciente && dados.nomePaciente.length > LIMITES_CONTA.nomePaciente) {
+    erros.nomePaciente = 'O nome do paciente pode ter no máximo 120 caracteres.';
+  }
 
   if (!dados.email) erros.email = 'Informe o email do usuário.';
   else if (dados.email.length > LIMITES_CONTA.email) erros.email = 'O email pode ter no máximo 120 caracteres.';

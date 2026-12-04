@@ -22,6 +22,7 @@ test('UC-05: cadastro completo é válido e sai no formato do CadastroRequest', 
   assert.equal(r.valido, true);
   assert.deepEqual(r.dados, {
     nome: 'Antônio Souza',
+    nomePaciente: null,
     email: 'antonio@exemplo.test',
     senha: 'remedio2026',
     confirmacaoSenha: 'remedio2026',
@@ -82,6 +83,14 @@ test('UC-05: data de nascimento precisa ser válida e estar no passado', () => {
 test('UC-05: telefone é opcional, com até 20 caracteres', () => {
   assert.equal(validarCadastro(cadastro({ telefone: '(79) 99999-0000' }), HOJE).dados.telefone, '(79) 99999-0000');
   assert.ok(validarCadastro(cadastro({ telefone: '9'.repeat(21) }), HOJE).erros.telefone);
+});
+
+test('UC-05: nome do paciente é opcional, sem espaços nas pontas e com até 120 caracteres', () => {
+  const comPaciente = (nomePaciente) => validarCadastro(cadastro({ nomePaciente }), HOJE);
+  assert.equal(comPaciente('   ').dados.nomePaciente, null, 'em branco, o paciente é quem cria a conta');
+  assert.equal(comPaciente('  Maria Souza ').dados.nomePaciente, 'Maria Souza');
+  assert.equal(comPaciente('a'.repeat(120)).valido, true, '120 caracteres');
+  assert.equal(comPaciente('a'.repeat(121)).erros.nomePaciente, 'O nome do paciente pode ter no máximo 120 caracteres.');
 });
 
 test('UC-06: login exige e-mail e senha', () => {

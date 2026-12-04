@@ -2,8 +2,9 @@
 // Ajustes em relação à imagem de referência (Plano-Frontend, seção 1):
 // F03 sem "Seus dados estão seguros conosco"; F04 sem "Esqueceu sua senha?";
 // F05 sem "Lembrar meu acesso"; F06 "Usar dados de demonstração" só com ?demo=1.
-// "Criar conta" segue o UC-05 e o CadastroRequest do back-end. O perfil de
-// cuidador (F12) saiu no P3: o P2 não o define e o back-end não o guarda.
+// "Criar conta" segue o UC-05 e o CadastroRequest do back-end. Não há perfil de
+// cuidador (F12 saiu no P3): quem cuida de outra pessoa preenche o "Nome do
+// paciente", opcional (PR #31). Em branco, o paciente é quem cria a conta.
 
 import { h, marca, botao, campo, segmentado, limparErroDoCampo, mensagemErro, aviso } from '../ui/componentes.js';
 import { icone } from '../ui/icones.js';
@@ -12,7 +13,7 @@ import { camposDoErro } from '../api/erros.js';
 import { dataISO, somarDias } from '../dominio/tempo.js';
 
 // Ordem dos campos na tela, usada para pôr o foco no primeiro erro.
-const ORDEM_DOS_CAMPOS = ['nome', 'dataNascimento', 'email', 'telefone', 'senha', 'confirmacaoSenha', 'aceiteTermos'];
+const ORDEM_DOS_CAMPOS = ['nome', 'nomePaciente', 'dataNascimento', 'email', 'telefone', 'senha', 'confirmacaoSenha', 'aceiteTermos'];
 
 // Texto curto dos termos de uso, mostrado na própria tela (UC-05).
 const TERMOS = [
@@ -126,6 +127,7 @@ export default {
           // Mesmos campos do CadastroRequest do back-end (UC-05).
           await ctx.api.criarConta({
             nome: estado.nome,
+            nomePaciente: estado.nomePaciente,
             email: estado.email,
             senha: estado.senha,
             confirmacaoSenha: estado.confirmacaoSenha,
@@ -176,6 +178,14 @@ export default {
     if (criar) {
       campos = [
         campoTexto(estado, 'nome', { rotulo: 'Seu nome', icone: 'usuario', autocomplete: 'name', atributos: { maxlength: 120 } }),
+        // Quem cuida de outra pessoa informa o nome dela; em branco, o paciente é quem cria a conta.
+        campoTexto(estado, 'nomePaciente', {
+          rotulo: 'Nome do paciente (opcional)',
+          ajuda: 'Preencha só se você cuida de outra pessoa. Em branco, o paciente é você.',
+          icone: 'coracaoCruz',
+          autocomplete: 'off',
+          atributos: { maxlength: 120 },
+        }),
         campoTexto(estado, 'dataNascimento', {
           rotulo: 'Data de nascimento',
           tipo: 'date',
