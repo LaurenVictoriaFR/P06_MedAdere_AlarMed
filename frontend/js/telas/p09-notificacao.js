@@ -9,6 +9,7 @@ import * as D from '../dominio/doses.js';
 import { dosesComEstado } from '../dominio/adesao.js';
 import { dataISO, horaHM } from '../dominio/tempo.js';
 import * as notificacoes from '../notificacoes.js';
+import { tocarAlarme, alarmeDaDose } from '../ui/alarme.js';
 
 // A dose mais útil para mostrar: a pendente, senão a próxima, senão a última do dia.
 function escolherDose(doses) {
@@ -64,6 +65,19 @@ export default {
         mostrarToast(e.message, { tipo: 'erro' });
       }
     };
+    // "Tocar o alarme agora": a tela de alarme com esta dose, sem esperar o horário.
+    // Serve para conferir a tela e o som; por ser um teste, não registra nada.
+    const botaoDoAlarme = dose && botao({
+      texto: 'Tocar o alarme agora',
+      icone: 'sino',
+      largo: false,
+      aoClicar: () => tocarAlarme({
+        ...alarmeDaDose(dose, { api: ctx.api }),
+        id: `teste-${dose.id}`,
+        aoResponder: null,
+      }),
+    });
+
     // O botão só aparece com uma dose para mostrar e com a permissão de notificação concedida.
     const botaoDeTeste = dose && notificacoes.situacao() === 'concedida' && botao({
       texto: 'Enviar um lembrete de teste',
@@ -79,6 +93,7 @@ export default {
       h('p', { class: 'bloqueio-hora' }, h('time', {}, horaHM(agora))),
       notificacao,
       h('p', { class: 'bloqueio-legenda' }, 'Simulação da notificação do sistema'),
+      botaoDoAlarme,
       botaoDeTeste,
       h('a', { class: 'bloqueio-voltar', href: '#/hoje' }, 'Voltar para Doses de hoje'));
   },

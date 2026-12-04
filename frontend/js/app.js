@@ -6,7 +6,12 @@ import { relogio } from './relogio.js';
 import { h, marca } from './ui/componentes.js';
 import { icone } from './ui/icones.js';
 import { reposicionarToast } from './ui/toast.js';
+import { tocarAlarme, alarmeDaDose } from './ui/alarme.js';
 import * as P from './dominio/plano.js';
+import * as D from './dominio/doses.js';
+import { dosesComEstado } from './dominio/adesao.js';
+import { dosesParaTocar } from './dominio/alarme.js';
+import { dataISO, somarDias } from './dominio/tempo.js';
 import * as notificacoes from './notificacoes.js';
 
 import p08 from './telas/p08-entrar.js';
@@ -109,6 +114,7 @@ function telaDeErro(erroOcorrido) {
 // ---------- Desenho ----------
 
 let hashAnterior = null;
+let ultimoUsuario = null;
 let fila = Promise.resolve();
 
 // Os desenhos são enfileirados para nunca rodarem em paralelo.
@@ -128,6 +134,11 @@ async function desenhar({ manterFoco = false, focarEm = null } = {}) {
   } catch (e) {
     console.error(e);
   }
+
+  // Acabou de entrar na conta: confere logo se alguma dose está na hora de tocar,
+  // sem esperar a checagem de 30 s.
+  if (usuario && usuario.id !== ultimoUsuario) setTimeout(verificarAlarmes, 0);
+  ultimoUsuario = usuario?.id ?? null;
 
   const destino = guarda(rota.nome, usuario, plano);
   if (destino) {
@@ -185,6 +196,77 @@ function tique() {
   if (document.hidden) return;
   if (ATUALIZAM_COM_O_TEMPO.has(rotaAtual().nome) && !campoEmEdicao()) renderizar({ manterFoco: true });
   notificacoes.verificarLembretes(api);
+  verificarAlarmes();
+}
+
+// ---------- Alarme (app aberto na hora da dose) ----------
+
+// Doses que já tocaram neste aparelho, para cada uma tocar uma vez só.
+const CHAVE_TOCADAS = 'alarmed:alarmes-tocados';
+
+function lerTocadas() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(CHAVE_TOCADAS) ?? '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function marcarTocada(id) {
+  const lista = [...lerTocadas()].filter((x) => x !== id);
+  lista.push(id);
+  try {
+    localStorage.setItem(CHAVE_TOCADAS, JSON.stringify(lista.slice(-200)));
+  } catch {
+    // sem armazenamento: a dose pode tocar de novo, sem prejuízo
+  }
+}
+
+// Doses de ontem e de hoje com o estado de agora: do servidor, ou calculadas no modo de demonstração.
+async function dosesRecentes() {
+  const agora = relogio.agora();
+  const hoje = dataISO(agora);
+  const ontem = somarDias(hoje, -1);
+  if (api.modoReal) return api.listarDoses(ontem, hoje);
+  const [plano, registros] = await Promise.all([api.obterPlano(), api.listarRegistros()]);
+  const itens = D.todosOsItens(plano);
+  return [ontem, hoje].flatMap((data) => dosesComEstado(itens, registros, data, agora));
+}
+
+// Depois de responder ao alarme, a tela atual se redesenha com o registro novo.
+const alarmeDe = (d) => alarmeDaDose(d, { api, depois: () => renderizar({ manterFoco: true }) });
+
+// A cada 30 s, com o app aberto: toca as doses que acabaram de chegar ao horário.
+// Funciona mesmo sem notificação ativada, porque quem toca é a própria tela.
+async function verificarAlarmes() {
+  try {
+    if (!(await api.sessao())) return;
+    const tocadas = lerTocadas();
+    for (const d of dosesParaTocar(await dosesRecentes(), relogio.agora(), tocadas)) {
+      marcarTocada(d.id);
+      tocarAlarme(alarmeDe(d));
+    }
+  } catch (e) {
+    console.warn('Falha ao verificar o alarme:', e);
+  }
+}
+
+// Lembrete que chegou por push com o app aberto (aviso do sw.js).
+async function alarmeDoPush({ doseId, titulo, corpo }) {
+  let dose = null;
+  try {
+    if (doseId) dose = (await dosesRecentes()).find((d) => d.id === doseId) ?? null;
+  } catch {
+    // sem conexão: o alarme toca só com os textos do lembrete
+  }
+  if (dose) {
+    if (dose.estado !== D.ESTADOS.PENDENTE || lerTocadas().has(dose.id)) return;
+    marcarTocada(dose.id);
+    tocarAlarme(alarmeDe(dose));
+  } else {
+    // Ex.: "Enviar um lembrete de teste": só mostra o aviso, sem registrar nada.
+    tocarAlarme({ id: doseId ?? 'lembrete', titulo, detalhe: corpo ?? '', aoResponder: null });
+  }
 }
 
 function iniciar() {
@@ -199,11 +281,20 @@ function iniciar() {
   });
 
   if ('serviceWorker' in navigator) {
-    // Clique na notificação com o app já aberto: o service worker manda a rota.
+    // Mensagens do service worker:
+    // - 'abrir': clique na notificação com o app já aberto, que manda a rota;
+    // - 'alarme': chegou um lembrete por push com o app aberto, que toca o alarme na tela.
     navigator.serviceWorker.addEventListener('message', (evento) => {
-      const hash = evento.data?.hash;
-      if (evento.data?.tipo === 'abrir' && typeof hash === 'string' && hash.startsWith('#/')) {
+      const { tipo, hash, doseId, titulo, corpo } = evento.data ?? {};
+      if (tipo === 'abrir' && typeof hash === 'string' && hash.startsWith('#/')) {
         window.location.hash = hash.slice(1);
+      }
+      if (tipo === 'alarme' && typeof titulo === 'string') {
+        alarmeDoPush({
+          doseId: typeof doseId === 'string' ? doseId : null,
+          titulo,
+          corpo: typeof corpo === 'string' ? corpo : null,
+        });
       }
     });
   }
@@ -212,7 +303,10 @@ function iniciar() {
   if (relogio.simulado) document.documentElement.dataset.relogio = 'simulado';
   renderizar();
   setInterval(tique, 30 * 1000);
-  setTimeout(() => notificacoes.verificarLembretes(api), 2000);
+  setTimeout(() => {
+    notificacoes.verificarLembretes(api);
+    verificarAlarmes();
+  }, 2000);
 }
 
 iniciar();

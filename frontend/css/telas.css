@@ -683,6 +683,68 @@ body[data-tela="notificacao"] {
   font-weight: 700;
 }
 
+/* ---------- Tela de alarme (ui/alarme.js) ----------
+   A mesma tela de bloqueio do P09, por cima de qualquer tela, enquanto a dose toca. */
+.alarme {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow-y: auto;
+  padding-top: 48px;
+}
+
+.alarme-sino {
+  display: inline-flex;
+  margin-bottom: 8px;
+  color: #9FD8BE;
+}
+
+/* O sino balança, a não ser para quem pediu menos movimento no sistema. */
+@media (prefers-reduced-motion: no-preference) {
+  .alarme-sino {
+    animation: alarme-balanca 1s ease-in-out infinite;
+    transform-origin: 50% 15%;
+  }
+}
+
+@keyframes alarme-balanca {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(14deg); }
+  75% { transform: rotate(-14deg); }
+}
+
+.alarme .notificacao {
+  margin-top: 28px;
+}
+
+.alarme-foto {
+  width: 120px;
+  height: 120px;
+  margin-top: 16px;
+  border-radius: var(--raio-item);
+  background: #fff;
+  object-fit: cover;
+}
+
+.alarme-acoes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 24px;
+}
+
+.alarme .btn-texto {
+  align-self: center;
+  min-height: 48px;
+  color: #9FD8BE;
+}
+
+.alarme :focus-visible {
+  outline-color: #9FD8BE;
+}
+
 /* ---------- Guia de estilo ---------- */
 .linha-selos {
   display: flex;

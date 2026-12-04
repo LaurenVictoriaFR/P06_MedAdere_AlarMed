@@ -1,11 +1,12 @@
-// Service worker do AlarMed: guarda a casca do app para abrir sem internet
+// Service worker do AlarMed: guarda a casca do app para abrir sem internet,
+// mostra o lembrete que chega por push (e, com o app aberto, avisa a página para tocar o alarme)
 // e trata o toque na notificação (abre "Doses de hoje" com a dose em destaque).
 //
 // Estratégia: rede primeiro, cache como reserva. Assim cada atualização do
 // código aparece na hora, e o app ainda abre offline.
 
 // Mudar a versão a cada mudança na lista abaixo: o service worker novo apaga o cache antigo.
-const VERSAO = 'alarmed-v6-p4';
+const VERSAO = 'alarmed-v7-alarme';
 
 // Tudo o que o app precisa para abrir sem internet. O teste tests/service-worker.test.js
 // confere se todo arquivo do front está aqui.
@@ -32,6 +33,8 @@ const CASCA = [
   './js/dominio/plano.js',
   './js/dominio/doses.js',
   './js/dominio/adesao.js',
+  './js/dominio/alarme.js',
+  './js/ui/alarme.js',
   './js/ui/componentes.js',
   './js/ui/icones.js',
   './js/ui/toast.js',
@@ -100,10 +103,18 @@ self.addEventListener('push', (evento) => {
     if (!dados || typeof dados.titulo !== 'string') return;
     if (!Number.isFinite(Date.parse(dados.expiraEm)) || Date.now() >= Date.parse(dados.expiraEm)) return;
     const hash = typeof dados.hash === 'string' && dados.hash.startsWith('#/hoje') ? dados.hash : '#/hoje';
+    // Lembrete de remédio: fica na tela até a pessoa agir e vibra como alarme (onde o aparelho deixa).
     await self.registration.showNotification(dados.titulo, {
       body: dados.corpo ?? 'Toque para registrar.', tag: dados.doseId ?? 'alarmed', renotify: false,
+      requireInteraction: true, vibrate: [400, 200, 400, 200, 800],
       icon: 'assets/icons/icon-192.png', badge: 'assets/icons/favicon-64.png', data: { hash },
     });
+    // Com o app aberto, a própria página toca o alarme (ui/alarme.js).
+    const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const janela of janelas) {
+      if (new URL(janela.url).origin !== self.location.origin) continue;
+      janela.postMessage({ tipo: 'alarme', doseId: dados.doseId ?? null, hash, titulo: dados.titulo, corpo: dados.corpo ?? null });
+    }
   })());
 });
 
